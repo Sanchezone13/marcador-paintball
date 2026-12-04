@@ -10,6 +10,12 @@ App web (PWA) para llevar las partidas de un campo de paintball desde un celular
 - **Resultado** con MVP automático, tabla por jugador, bitácora y **Revancha** con los mismos equipos.
 - **Ranking** (podio y tabla) y **perfil** por jugador: partidas, % de victorias, eliminaciones, E/M, capturas, MVP.
   Puntos: 1 por jugar, 3 por victoria, 1 por empate, 1 por eliminación, 3 por captura, 2 por MVP.
+- **Tiempo de recarga** entre rondas o partidas para cargar aire y pintura (pantalla completa, avisos y bocina).
+- **Mi perfil** (pestaña Perfil):
+  - **Marcadoras** con plan de servicio por jornadas de juego y/o meses (avisa lo que llegue primero), botón "Hecho hoy", historial de servicios con notas y costo. La marcadora activa suma una jornada sola el día que juegas una partida registrada.
+  - **Claude busca el manual**: al agregar una marcadora (marca + modelo), Claude busca en internet el manual oficial y propone los intervalos de servicio, el lubricante y recomendaciones, con enlaces a las fuentes. Usa la API de Claude (`claude-opus-5-5` + búsqueda web) con la llave del usuario, guardada solo en el dispositivo (Más → Conexión con Claude) y excluida de los respaldos.
+  - **Tanques**: aviso de prueba hidrostática y fin de vida útil (fibra de carbono, 15 años).
+  - **Loadouts** con checklist antes de jugar (lista base de careta, tanque, mags, loader…), varios loadouts y reinicio.
 - Datos guardados en el dispositivo (localStorage), con **respaldo** descargable y restaurable.
 
 ## Uso local
@@ -29,4 +35,5 @@ npx serve .
 
 ## Archivos
 - `app.js`: modos, lógica de partida, vistas y almacenamiento.
+- `profile.js`: Mi perfil, marcadoras y servicios, consulta a Claude, tanques y loadouts.
 - `styles.css`, `index.html`, `manifest.webmanifest`, `sw.js` e íconos PNG (logo de Peras Recon).

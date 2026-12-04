@@ -49,7 +49,8 @@ let audio = null;
 
 /* ---------- Datos ---------- */
 function defaults() {
-  return { players: [], matches: [], settings: { sound: true, vibrate: true, field: '', reloadMin: 5 }, current: null, reload: null, lastSetup: null };
+  return { players: [], matches: [], settings: { sound: true, vibrate: true, field: '', reloadMin: 5 }, current: null, reload: null, lastSetup: null,
+    profile: { playerId: null }, markers: [], tanks: [], loadouts: [] };
 }
 function load() {
   try {
@@ -130,12 +131,13 @@ function toast(msg) {
 }
 
 /* ---------- Navegación ---------- */
-const TAB = { play: 'play', players: 'players', player: 'players', ranking: 'ranking', history: 'history', match: 'history', more: 'more' };
+const TAB = { play: 'play', players: 'players', player: 'players', ranking: 'ranking', history: 'history', match: 'history', more: 'more', profile: 'profile', marker: 'profile', loadout: 'profile' };
 function go(v, arg) { view = v; viewArg = arg; render(); window.scrollTo(0, 0); }
 function render() {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.go === TAB[view]));
   $('nav .dot').classList.toggle('live', !!S.current);
-  const views = { play: S.current ? viewLive : viewSetup, players: viewPlayers, player: viewPlayer, ranking: viewRanking, history: viewHistory, match: viewMatch, more: viewMore };
+  $('nav .pdot').classList.toggle('live', typeof dueCount === 'function' && dueCount() > 0);
+  const views = { play: S.current ? viewLive : viewSetup, players: viewPlayers, player: viewPlayer, ranking: viewRanking, history: viewHistory, match: viewMatch, more: viewMore, profile: viewProfile, marker: viewMarker, loadout: viewLoadout };
   $('#app').innerHTML = (views[view] || viewSetup)();
   if (view === 'play' && S.current) { updateLive(); requestWake(); }
   renderReload();
@@ -533,6 +535,7 @@ function finishMatch() {
     rounds: c.rounds, events: c.events,
   };
   S.matches.unshift(m); S.current = null; undoStack = [];
+  if (typeof onMatchFinished === 'function') onMatchFinished(m);
   save(); releaseWake(); closeDialog();
   go('match', m.id);
 }
@@ -630,6 +633,7 @@ function viewMore() {
     <label class="setting"><span>⛽ Minutos de recarga por defecto</span><input type="number" inputmode="numeric" min="1" max="30" data-reloadmin value="${S.settings.reloadMin}" style="width:80px;text-align:center"></label>
     <button class="btn wide" data-act="testsound">Probar bocina</button>
   </section>
+  ${typeof claudeSettingsHtml === 'function' ? claudeSettingsHtml() : ''}
   <section><h2>Respaldo</h2>
     <p class="help">Los datos se guardan solo en este dispositivo. Descarga un respaldo para no perderlos o para pasarlos a otro teléfono.</p>
     <div class="actions"><button class="btn" data-act="export">⬇️ Descargar respaldo</button><button class="btn" data-act="import">⬆️ Restaurar</button></div>
@@ -662,7 +666,8 @@ function importData(file) {
       const d = JSON.parse(r.result);
       if (!Array.isArray(d.players) || !Array.isArray(d.matches)) throw new Error('formato');
       confirmDlg('Restaurar respaldo', `Contiene ${d.players.length} jugadores y ${d.matches.length} partidas. Reemplazará los datos actuales.`, 'Restaurar', () => {
-        S = { ...defaults(), players: d.players, matches: d.matches, settings: { ...defaults().settings, ...d.settings }, lastSetup: d.lastSetup || null };
+        S = { ...defaults(), players: d.players, matches: d.matches, settings: { ...defaults().settings, ...d.settings }, lastSetup: d.lastSetup || null,
+          profile: d.profile || { playerId: null }, markers: d.markers || [], tanks: d.tanks || [], loadouts: d.loadouts || [] };
         setup = null; save(); render(); toast('Respaldo restaurado');
       });
     } catch (e) { toast('El archivo no es un respaldo válido'); }
@@ -732,7 +737,7 @@ const ACT = {
   export: exportData,
   import: () => $('#importfile').click(),
   wipe: () => confirmDlg('Borrar todo', 'Se borran jugadores, partidas y ajustes de este dispositivo. No se puede deshacer.', 'Borrar todo', () => {
-    S = defaults(); setup = null; undoStack = []; save(); releaseWake(); go('play');
+    S = defaults(); setup = null; undoStack = []; save(); releaseWake(); localStorage.removeItem(KEY + '-claude-key'); go('play');
   }, true),
 };
 
@@ -743,18 +748,22 @@ document.addEventListener('click', (e) => {
   const fn = ACT[b.dataset.act]; if (fn) fn(b.dataset, b);
 });
 $('#overlay').addEventListener('click', closeDialog);
-document.addEventListener('submit', (e) => {
-  const f = e.target; e.preventDefault();
-  const name = f.elements.name.value;
-  if (f.dataset.form === 'addplayer') {
-    const p = addPlayer(name);
+// Formularios: cada data-form tiene su manejador (profile.js agrega los suyos)
+const FORMS = {
+  addplayer: (f) => {
+    const p = addPlayer(f.elements.name.value);
     if (p) { toast(`${p.name} agregado`); render(); const inp = $('[data-form="addplayer"] input'); if (inp) inp.focus(); }
-  } else if (f.dataset.form === 'rename') {
-    const p = S.players.find((x) => x.id === f.dataset.id), n = name.trim().replace(/\s+/g, ' ');
+  },
+  rename: (f) => {
+    const p = S.players.find((x) => x.id === f.dataset.id), n = f.elements.name.value.trim().replace(/\s+/g, ' ');
     if (!n) return;
     if (S.players.some((x) => x.id !== p.id && x.name.toLowerCase() === n.toLowerCase())) return toast('Ya existe un jugador con ese nombre');
     p.name = n; save(); closeDialog(); render();
-  }
+  },
+};
+document.addEventListener('submit', (e) => {
+  const f = e.target; e.preventDefault();
+  const fn = FORMS[f.dataset.form]; if (fn) fn(f);
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
@@ -768,9 +777,11 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'importfile' && e.target.files[0]) importData(e.target.files[0]);
 });
 
-/* ---------- Inicio ---------- */
+/* ---------- Inicio (después de cargar todos los scripts) ---------- */
+document.addEventListener('DOMContentLoaded', () => {
 if (S.reload && S.reload.end < Date.now()) S.reload = null;
 if (S.current) { const t = S.current.timer; if (t.pre) t.pre = null; if (t.running) t.last = t.last || Date.now(); }
 startTick();
 render();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+});
