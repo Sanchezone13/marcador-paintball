@@ -78,7 +78,7 @@ function viewProfile() {
 
   <section><div class="row-between"><h2>Mis marcadoras</h2><button class="btn small" data-act="newmarker">+ Agregar</button></div>
     ${S.markers.length ? `<ul class="list">${S.markers.map((m) => `<li><button data-act="openmarker" data-id="${m.id}"><div class="mrow"><b>🔫 ${esc(markerName(m))}${S.profile.activeMarker === m.id ? ' <span class="pill">Activa</span>' : ''}</b>
-      <small>${esc(m.nickname ? `${m.brand} ${m.model}` : '')}${m.nickname ? ' · ' : ''}${mDays(m)} jornada${mDays(m) === 1 ? '' : 's'}${m.plan && m.plan.by === 'claude' ? ' · plan del manual' : ''}</small></div>${pill(markerStatus(m))}</button></li>`).join('')}</ul>`
+      <small>${esc(m.nickname ? `${m.brand} ${m.model} · ` : '')}${GTYPES[m.type || 'woods']} ${GMODES[m.mode || 'semi']} · ${mDays(m)} jornada${mDays(m) === 1 ? '' : 's'}${m.plan && m.plan.by === 'claude' ? ' · plan del manual' : ''}</small></div>${pill(markerStatus(m))}</button></li>`).join('')}</ul>`
     : '<p class="muted small">Agrega tus marcadoras con marca y modelo. Claude busca el manual y arma el plan de servicio.</p>'}
   </section>
 
@@ -146,6 +146,8 @@ function markerForm(m) {
     <label>Marca<input name="brand" required maxlength="40" value="${esc(m.brand || '')}" placeholder="p. ej. Planet Eclipse" autocomplete="off"></label>
     <label>Modelo<input name="model" required maxlength="60" value="${esc(m.model || '')}" placeholder="p. ej. CS3" autocomplete="off"></label>
     <label>Apodo (opcional)<input name="nickname" maxlength="30" value="${esc(m.nickname || '')}" autocomplete="off"></label>
+    <div class="cfg"><label>Tipo<select name="type">${Object.entries(GTYPES).map(([k, n]) => `<option value="${k}" ${(m.type || 'woods') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${(m.mode || 'semi') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
     <label>Número de serie (opcional)<input name="serial" maxlength="40" value="${esc(m.serial || '')}" autocomplete="off"></label>
     <label>Notas<input name="notes" maxlength="200" value="${esc(m.notes || '')}" autocomplete="off"></label>
     ${!m.id ? `<p class="small muted">${claudeKey() ? '🤖 Al guardar, Claude buscará el manual y el plan de servicio.' : '🤖 Configura tu llave de Claude en <b>Más</b> para que busque el manual automáticamente.'}</p>` : ''}
@@ -344,6 +346,18 @@ const findM = (id) => S.markers.find((x) => x.id === id);
 const curL = () => S.loadouts.find((x) => x.id === viewArg);
 
 Object.assign(ACT, {
+  pmarkerform: (d) => {
+    const p = findP(d.id), mk = (p.markers || []).find((x) => x.id === d.m) || { type: 'woods', mode: 'semi' };
+    dialog(`<h3>${mk.id ? 'Editar marcadora' : 'Marcadora de ' + esc(p.name)}</h3><form data-form="pmarker" data-id="${p.id}" data-m="${mk.id || ''}" class="fgrid">
+      <label>Marcadora<input name="name" required maxlength="40" value="${esc(mk.name || '')}" placeholder="p. ej. Tippmann TMC" autocomplete="off"></label>
+      <div class="cfg"><label>Tipo<select name="type">${Object.entries(GTYPES).map(([k, n]) => `<option value="${k}" ${mk.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${mk.mode === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="opts"><button class="btn primary">Guardar</button>${mk.id ? '<button type="button" class="btn danger" data-act="delpmarker">Quitar marcadora</button>' : ''}</div></form>`);
+  },
+  delpmarker: () => {
+    const f = $('[data-form="pmarker"]'), p = findP(f.dataset.id);
+    p.markers = p.markers.filter((x) => x.id !== f.dataset.m); save(); closeDialog(); render();
+  },
   pickme: () => {
     if (!S.players.length) return dialog('<h3>¿Quién eres?</h3><p>Primero agrégate como jugador en la pestaña Jugadores.</p><div class="opts"><button class="btn primary" data-dlg="go">Ir a Jugadores</button></div>', { go: () => go('players') });
     const h = { none: () => { S.profile.playerId = null; save(); render(); } };
@@ -422,13 +436,22 @@ Object.assign(ACT, {
 function ensurePlan(m) { if (!m.plan) m.plan = { intervals: DEFAULT_INTERVALS(), by: 'manual' }; return m.plan; }
 
 Object.assign(FORMS, {
+  pmarker: (f) => {
+    const p = findP(f.dataset.id), name = f.elements.name.value.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    p.markers = p.markers || [];
+    let mk = p.markers.find((x) => x.id === f.dataset.m);
+    if (!mk) { mk = { id: uid() }; p.markers.push(mk); }
+    Object.assign(mk, { name, type: f.elements.type.value, mode: f.elements.mode.value });
+    save(); closeDialog(); render();
+  },
   marker: (f) => {
     const v = (n) => f.elements[n].value.trim().replace(/\s+/g, ' ');
     if (!v('brand') || !v('model')) return;
     let m = findM(f.dataset.id);
     const changedModel = m && (m.brand !== v('brand') || m.model !== v('model'));
     if (!m) { m = { id: uid(), created: new Date().toISOString(), days: [], services: [], plan: null }; S.markers.push(m); if (!S.profile.activeMarker) S.profile.activeMarker = m.id; }
-    Object.assign(m, { brand: v('brand'), model: v('model'), nickname: v('nickname'), serial: v('serial'), notes: v('notes') });
+    Object.assign(m, { brand: v('brand'), model: v('model'), nickname: v('nickname'), serial: v('serial'), notes: v('notes'), type: f.elements.type.value, mode: f.elements.mode.value });
     save(); closeDialog();
     const isNew = !f.dataset.id;
     go('marker', m.id);

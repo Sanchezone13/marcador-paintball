@@ -143,29 +143,64 @@ function render() {
   renderReload();
 }
 
-/* ---------- Nueva partida ---------- */
+/* ---------- Nueva partida: jugadores de hoy, marcadoras y sorteo balanceado ---------- */
+const TEAM_DEFAULTS = [['Rojo', '#ef4444'], ['Azul', '#3b82f6'], ['Verde', '#22c55e'], ['Amarillo', '#eab308']];
+const GTYPES = { speed: 'Speedball', mag: 'Magfed', woods: 'Woodsball' };
+const GMODES = { semi: 'Semi', auto: 'Auto' };
+// Potencia de fuego por tipo y modo (editable en Más)
+const FIRE_DEFAULT = { mag: { semi: 1, auto: 2 }, woods: { semi: 1.5, auto: 2.5 }, speed: { semi: 2, auto: 3 } };
+const fireTable = () => S.settings.fire || FIRE_DEFAULT;
+const firepower = (g) => { const v = (fireTable()[g.type] || {})[g.mode]; return Number.isFinite(+v) ? +v : 1.5; };
+const findP = (id) => S.players.find((p) => p.id === id);
+
+// Marcadoras guardadas de un jugador (las de Mi perfil cuentan para mi jugador)
+function gearOptions(pid) {
+  const p = findP(pid), opts = ((p && p.markers) || []).map((m) => ({ id: m.id, name: m.name, type: m.type, mode: m.mode }));
+  if (S.profile && S.profile.playerId === pid) (S.markers || []).forEach((m) => opts.push({ id: m.id, name: markerName(m), type: m.type || 'woods', mode: m.mode || 'semi' }));
+  return opts;
+}
+function lastGear(pid) {
+  const p = findP(pid);
+  if (p && p.last) return { ...p.last };
+  const o = gearOptions(pid)[0];
+  return o ? { gear: o.id, type: o.type, mode: o.mode } : { gear: null, type: 'woods', mode: 'semi' };
+}
+const gearLabel = (pid, g) => { const o = gearOptions(pid).find((x) => x.id === g.gear); return `${o ? o.name + ' · ' : ''}${GTYPES[g.type]} ${GMODES[g.mode]}`; };
+
 function newSetup(from) {
   const last = from || S.lastSetup || {};
   const mode = MODES[last.mode] ? last.mode : 'elim';
-  const assign = {};
-  Object.entries(last.assign || {}).forEach(([id, t]) => { if (S.players.some((p) => p.id === id)) assign[id] = t; });
-  return {
-    mode,
-    cfg: { ...MODES[mode].defaults, ...(last.mode === mode ? last.cfg : {}) },
-    teams: last.teams ? last.teams.map((t) => ({ name: t.name, color: t.color })) : [{ name: 'Rojo', color: '#ef4444' }, { name: 'Azul', color: '#3b82f6' }],
-    assign,
-  };
+  const assign = {}, present = {};
+  Object.entries(last.assign || {}).forEach(([id, t]) => { if (findP(id)) assign[id] = t; });
+  Object.entries(last.present || {}).forEach(([id, v]) => { if (findP(id)) present[id] = { ...v }; });
+  Object.keys(assign).forEach((id) => { if (!present[id]) present[id] = { on: true, ...lastGear(id) }; });
+  const teams = last.teams && last.teams.length >= 2 ? last.teams.slice(0, 4).map((t) => ({ name: t.name, color: t.color })) : TEAM_DEFAULTS.slice(0, 2).map(([name, color]) => ({ name, color }));
+  Object.keys(assign).forEach((id) => { if (assign[id] >= teams.length) delete assign[id]; });
+  return { mode: teams.length > 2 && mode === 'vip' ? 'elim' : mode, cfg: { ...MODES[mode].defaults, ...(last.mode === mode ? last.cfg : {}) }, teams, assign, present };
 }
-const countTeam = (i) => S.players.filter((p) => setup.assign[p.id] === i).length;
+// El borrador se guarda para no perder la lista de presentes al cerrar la app
+function saveSetup() { S.lastSetup = JSON.parse(JSON.stringify(setup)); save(); }
+const playing = () => Object.keys(setup.present).filter((id) => setup.present[id].on && findP(id));
+const teamOf = (i) => playing().filter((id) => setup.assign[id] === i);
+
+function teamSummary(i, st) {
+  const ids = teamOf(i);
+  const autos = ids.filter((id) => setup.present[id].mode === 'auto').length;
+  const fire = ids.reduce((s, id) => s + firepower(setup.present[id]), 0);
+  const pts = ids.reduce((s, id) => s + (st[id] ? st[id].pts : 0), 0);
+  return { ids, autos, fire, pts };
+}
 
 function viewSetup() {
   if (!setup) setup = newSetup();
-  const m = MODES[setup.mode];
+  const m = MODES[setup.mode], st = playerStats(), K = setup.teams.length;
+  const pres = Object.keys(setup.present).map(findP).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const nOn = playing().length, assigned = playing().filter((id) => setup.assign[id] !== undefined).length;
   return `
   <header class="top"><div><small>${esc(S.settings.field || 'Campo de paintball')}</small><h1>Nueva partida</h1></div>
     <button class="btn small" data-act="reload">⛽ Recarga</button></header>
   <section><h2>Modo de juego</h2>
-    <div class="modes">${Object.entries(MODES).map(([k, md]) => `<button class="mode ${k === setup.mode ? 'on' : ''}" data-act="mode" data-k="${k}"><span>${md.icon}</span><b>${md.name}</b></button>`).join('')}</div>
+    <div class="modes">${Object.entries(MODES).map(([k, md]) => `<button class="mode ${k === setup.mode ? 'on' : ''}" data-act="mode" data-k="${k}" ${k === 'vip' && K > 2 ? 'disabled title="Solo con 2 equipos"' : ''}><span>${md.icon}</span><b>${md.name}</b>${k === 'vip' && K > 2 ? '<small class="muted">Solo con 2 equipos</small>' : ''}</button>`).join('')}</div>
     <p class="muted small">${m.desc}</p>
     <div class="cfg">
       <label>Minutos${m.kind === 'rounds' ? ' por ronda' : ''}<input type="number" inputmode="numeric" min="1" max="120" data-cfg="minutes" value="${setup.cfg.minutes}"></label>
@@ -173,42 +208,98 @@ function viewSetup() {
       ${m.kind === 'points' ? `<label>Capturas para ganar<input type="number" inputmode="numeric" min="1" max="20" data-cfg="target" value="${setup.cfg.target}"></label>` : ''}
     </div>
   </section>
-  <section><h2>Equipos</h2>
+  <section><div class="row-between"><h2>Equipos</h2><div class="seg">${[2, 3, 4].map((n) => `<button class="${K === n ? 'on' : ''}" style="--c:var(--accent)" data-act="nteams" data-n="${n}">${n}</button>`).join('')}</div></div>
     <div class="teams-setup">${setup.teams.map((t, i) => `
       <div class="team-card" style="--c:${t.color}">
         <input class="tname" data-tname="${i}" value="${esc(t.name)}" maxlength="20" aria-label="Nombre del equipo ${i + 1}">
         <div class="swatches">${COLORS.map((c) => `<button class="sw ${c.hex === t.color ? 'on' : ''}" style="background:${c.hex}" data-act="color" data-i="${i}" data-c="${c.hex}" aria-label="${c.name}"></button>`).join('')}</div>
-        <div class="count">${countTeam(i)} jugador${countTeam(i) === 1 ? '' : 'es'}</div>
       </div>`).join('')}</div>
   </section>
   <section>
-    <div class="row-between"><h2>Jugadores</h2>${S.players.length > 1 ? '<button class="btn small" data-act="balance">⚖️ Equilibrar</button>' : ''}</div>
-    <form class="add" data-form="addplayer"><input name="name" placeholder="Nombre o alias" maxlength="24" autocomplete="off"><button class="btn">Agregar</button></form>
-    ${S.players.length ? `<ul class="assign">${[...S.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => {
-      const a = setup.assign[p.id];
-      return `<li><span>${esc(p.name)}</span><div class="seg">${setup.teams.map((t, i) => `<button class="${a === i ? 'on' : ''}" style="--c:${t.color}" data-act="assign" data-id="${p.id}" data-t="${i}">${esc(short(t.name))}</button>`).join('')}</div></li>`;
-    }).join('')}</ul>` : '<p class="muted small">Agrega a los jugadores para llevar sus estadísticas y el ranking. También puedes jugar sin registrarlos: solo se cuenta el marcador de los equipos.</p>'}
+    <div class="row-between"><h2>Jugadores de hoy</h2><button class="btn small" data-act="addpresent">+ Presentes</button></div>
+    <form class="add" data-form="addplayer"><input name="name" placeholder="Jugador nuevo" maxlength="24" autocomplete="off"><button class="btn">Crear</button></form>
+    ${pres.length ? `<ul class="pres-list">${pres.map((p) => presentRow(p)).join('')}</ul>
+      <p class="muted small">${nOn} con check entran al sorteo${pres.length - nOn ? ` · ${pres.length - nOn} sin check no juegan esta partida` : ''}. <button class="linkbtn inline" data-act="clearpresent">Limpiar lista</button></p>
+      ${nOn >= K ? `<button class="btn primary wide" data-act="balance">🎲 ${assigned ? 'Volver a sortear' : 'Sortear equipos balanceados'}</button>` : ''}
+      ${assigned ? `<div class="summary">${setup.teams.map((t, i) => { const s = teamSummary(i, st); return `<div class="sum" style="--c:${t.color}"><b>${esc(t.name)}</b> <small>${s.ids.length} jug · ${s.autos} auto · ⚡${s.fire.toFixed(1)} · ${s.pts} pts</small><div class="small">${s.ids.map((id) => esc(findP(id).name)).join(', ') || '—'}</div></div>`; }).join('')}</div>` : ''}`
+    : '<p class="muted small">Toca <b>+ Presentes</b> para elegir quién vino hoy, o crea un jugador nuevo. También puedes jugar sin jugadores: solo se cuenta el marcador de los equipos.</p>'}
   </section>
   <div class="sticky-cta"><button class="btn big primary" data-act="start">▶ Comenzar partida</button></div>`;
+}
+function presentRow(p) {
+  const g = setup.present[p.id], a = setup.assign[p.id], t = a !== undefined ? setup.teams[a] : null, opts = gearOptions(p.id);
+  return `<li class="pres ${g.on ? '' : 'off'}">
+    <div class="pres-h">
+      <button class="chk ${g.on ? 'on' : ''}" data-act="ponoff" data-id="${p.id}" aria-pressed="${g.on}" aria-label="Entra al sorteo">${g.on ? '✓' : ''}</button>
+      <b>${esc(p.name)}</b>
+      <button class="tpill" style="--c:${t ? t.color : '#4b5563'}" data-act="cycleteam" data-id="${p.id}">${t ? esc(short(t.name)) : 'Sin equipo'}</button>
+      <button class="linkbtn" data-act="pdel" data-id="${p.id}" aria-label="Quitar de presentes">✕</button>
+    </div>
+    <div class="pres-g">
+      <select data-gear="${p.id}" aria-label="Marcadora de hoy"><option value="">${opts.length ? 'Otra marcadora' : 'Marcadora sin registrar'}</option>${opts.map((o) => `<option value="${o.id}" ${g.gear === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
+      <div class="seg mini">${Object.entries(GTYPES).map(([k, n]) => `<button class="${g.type === k ? 'on' : ''}" data-act="gtype" data-id="${p.id}" data-k="${k}">${n}</button>`).join('')}</div>
+      <div class="seg mini">${Object.entries(GMODES).map(([k, n]) => `<button class="${g.mode === k ? 'on' : ''}" data-act="gmode" data-id="${p.id}" data-k="${k}">${n}</button>`).join('')}</div>
+    </div></li>`;
+}
+function setGear(id, patch) {
+  Object.assign(setup.present[id], patch);
+  const p = findP(id), g = setup.present[id];
+  if (p) p.last = { gear: g.gear, type: g.type, mode: g.mode };
+  saveSetup(); render();
+}
+function setTeamCount(n) {
+  const cur = setup.teams.length;
+  if (n > cur) {
+    for (let i = cur; i < n; i++) {
+      const used = setup.teams.map((t) => t.color), d = TEAM_DEFAULTS.find(([, c]) => !used.includes(c)) || TEAM_DEFAULTS[i];
+      setup.teams.push({ name: d[0], color: d[1] });
+    }
+  } else {
+    setup.teams = setup.teams.slice(0, n);
+    Object.keys(setup.assign).forEach((id) => { if (setup.assign[id] >= n) delete setup.assign[id]; });
+  }
+  if (n > 2 && setup.mode === 'vip') { setup.mode = 'elim'; setup.cfg = { ...MODES.elim.defaults }; toast('Escolta VIP es solo para 2 equipos'); }
+  saveSetup(); render();
 }
 
 function addPlayer(name) {
   name = name.trim().replace(/\s+/g, ' ');
   if (!name) return null;
   if (S.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) { toast('Ya existe un jugador con ese nombre'); return null; }
-  const p = { id: uid(), name, created: Date.now() };
+  const p = { id: uid(), name, created: Date.now(), markers: [] };
   S.players.push(p); save();
   return p;
 }
 
+/* Sorteo balanceado: prueba miles de repartos y elige al azar entre los más parejos.
+   Con datos de ranking: ranking > automáticas/potencia > tipos. Sin datos: automáticas/potencia > tipos. */
 function balanceTeams() {
-  const st = playerStats();
-  let pool = S.players.filter((p) => setup.assign[p.id] !== undefined);
-  if (pool.length < 2) pool = [...S.players];
-  pool.sort((a, b) => (st[b.id].pts - st[a.id].pts) || (Math.random() - 0.5));
-  // Reparto en serpiente: A B B A A B B A…
-  pool.forEach((p, i) => { setup.assign[p.id] = (i % 4 === 0 || i % 4 === 3) ? 0 : 1; });
-  render(); toast('Equipos equilibrados por puntos de ranking');
+  const st = playerStats(), K = setup.teams.length, ids = playing();
+  if (ids.length < K) return toast(`Se necesitan al menos ${K} jugadores con check`);
+  const info = ids.map((id) => { const g = setup.present[id]; return { id, pts: st[id] ? st[id].pts : 0, auto: g.mode === 'auto' ? 1 : 0, fire: firepower(g), type: g.type }; });
+  const hasData = info.some((x) => x.pts > 0), avgPts = info.reduce((s, x) => s + x.pts, 0) / info.length || 1;
+  const cost = (asg) => {
+    const T = Array.from({ length: K }, () => ({ pts: 0, auto: 0, fire: 0, speed: 0, mag: 0, woods: 0 }));
+    info.forEach((x, i) => { const t = T[asg[i]]; t.pts += x.pts; t.auto += x.auto; t.fire += x.fire; t[x.type]++; });
+    const spread = (k) => { const v = T.map((t) => t[k]); return Math.max(...v) - Math.min(...v); };
+    const types = spread('speed') + spread('mag') + spread('woods');
+    return hasData ? spread('pts') / avgPts * 8 + spread('auto') * 4 + spread('fire') * 2 + types : spread('auto') * 8 + spread('fire') * 4 + types * 2;
+  };
+  const prev = info.map((x) => setup.assign[x.id]).join(), cands = [];
+  let best = Infinity;
+  for (let n = 0; n < 4000; n++) {
+    const perm = info.map((_, i) => i);
+    for (let i = perm.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+    const asg = []; perm.forEach((pi, j) => { asg[pi] = j % K; }); // tamaños parejos
+    const c = cost(asg);
+    if (c < best - 1e-9) { best = c; cands.length = 0; }
+    if (c <= best + 0.25) cands.push(asg);
+  }
+  const good = cands.filter((a) => a.join() !== prev);
+  const pick = (good.length ? good : cands)[Math.floor(Math.random() * (good.length ? good : cands).length)];
+  info.forEach((x, i) => { setup.assign[x.id] = pick[i]; });
+  saveSetup(); render();
+  toast(hasData ? 'Equipos sorteados: ranking, automáticas y tipos parejos' : 'Equipos sorteados: automáticas y tipos parejos');
 }
 
 function startMatch() {
@@ -216,15 +307,15 @@ function startMatch() {
   const cfg = { minutes: clamp(setup.cfg.minutes, 1, 120, md.defaults.minutes) };
   if (md.kind === 'rounds') cfg.rounds = clamp(setup.cfg.rounds, 1, 15, md.defaults.rounds);
   if (md.kind === 'points') cfg.target = clamp(setup.cfg.target, 1, 20, md.defaults.target);
-  const teams = setup.teams.map((t, i) => ({
-    name: t.name.trim() || `Equipo ${i + 1}`, color: t.color,
-    players: S.players.filter((p) => setup.assign[p.id] === i).map((p) => p.id),
-  }));
-  if (teams[0].name === teams[1].name) teams[1].name += ' 2';
-  S.lastSetup = JSON.parse(JSON.stringify({ ...setup, cfg }));
+  const teams = setup.teams.map((t, i) => ({ name: t.name.trim() || `Equipo ${i + 1}`, color: t.color, players: teamOf(i) }));
+  teams.forEach((t, i) => { if (teams.slice(0, i).some((o) => o.name === t.name)) t.name += ` ${i + 1}`; });
+  const gear = {};
+  teams.forEach((t) => t.players.forEach((id) => { const g = setup.present[id]; gear[id] = { type: g.type, mode: g.mode, name: gearLabel(id, g) }; }));
+  saveSetup();
+  const K = teams.length;
   S.current = {
-    id: uid(), mode: setup.mode, cfg, teams, score: [0, 0], round: 1, rounds: [], out: {}, stats: {}, events: [],
-    zone: { holder: null, acc: [0, 0] }, timer: freshTimer(cfg), totalMs: 0, started: Date.now(),
+    id: uid(), mode: setup.mode, cfg, teams, gear, score: Array(K).fill(0), round: 1, rounds: [], out: {}, stats: {}, events: [],
+    zone: { holder: null, acc: Array(K).fill(0) }, timer: freshTimer(cfg), totalMs: 0, started: Date.now(),
   };
   undoStack = []; setup = null; save(); render();
 }
@@ -287,7 +378,7 @@ function updateLive() {
   else { el.textContent = clock(rem); el.className = 'clock' + (rem <= 0 ? ' end' : rem <= 60000 && t.elapsed > 0 ? ' warn' : ''); }
   $('#bar').style.width = Math.min(100, (t.elapsed / t.dur) * 100) + '%';
   $('#playbtn').textContent = t.pre ? '✕ Cancelar' : t.running ? '⏸ Pausar' : t.elapsed > 0 ? '▶ Reanudar' : '▶ Iniciar';
-  if (MODES[c.mode].kind === 'zone') [0, 1].forEach((i) => { const z = $('#zone' + i); if (z) z.textContent = clockUp(c.zone.acc[i]); });
+  if (MODES[c.mode].kind === 'zone') c.teams.forEach((_, i) => { const z = $('#zone' + i); if (z) z.textContent = clockUp(c.zone.acc[i]); });
 }
 
 function tick() {
@@ -341,20 +432,20 @@ function toggleTimer() {
 }
 
 function timeUp() {
-  const c = S.current, md = MODES[c.mode], [a, b] = c.teams;
+  const c = S.current, md = MODES[c.mode];
   if (md.kind === 'rounds') {
     let sug = -1, why = '';
     if (c.mode === 'vip') { sug = 1 - escortTeam(c); why = 'El VIP no llegó a tiempo: gana el equipo que defiende.'; }
-    else if (a.players.length && b.players.length) {
+    else if (c.teams.every((t) => t.players.length)) {
       const al = c.teams.map((t) => t.players.filter((p) => !c.out[p]).length);
-      sug = al[0] > al[1] ? 0 : al[1] > al[0] ? 1 : -1;
-      why = `Jugadores en juego: ${esc(a.name)} ${al[0]} · ${esc(b.name)} ${al[1]}.`;
+      sug = topIndex(al);
+      why = 'Jugadores en juego: ' + c.teams.map((t, i) => `${esc(t.name)} ${al[i]}`).join(' · ') + '.';
     } else why = '¿Quién ganó la ronda?';
     dialog(`<h3>⏱ Se acabó el tiempo</h3><p>${why}</p><div class="opts">
       ${c.teams.map((t, i) => `<button class="btn ${sug === i ? 'primary' : ''}" data-dlg="w${i}">🏆 Gana ${esc(t.name)}</button>`).join('')}
       <button class="btn ${sug === -1 ? 'primary' : ''}" data-dlg="d">Empate</button>
       <button class="btn ghost" data-dlg="x">+1 min de tiempo extra</button></div>`,
-    { w0: () => endRound(0, 'tiempo'), w1: () => endRound(1, 'tiempo'), d: () => endRound(-1, 'tiempo'), x: () => addMinute() });
+    { ...Object.fromEntries(c.teams.map((_, i) => ['w' + i, () => endRound(i, 'tiempo')])), d: () => endRound(-1, 'tiempo'), x: () => addMinute() });
   } else {
     dialog(`<h3>⏱ Se acabó el tiempo</h3><p>${scoreLine(c)}</p><div class="opts">
       <button class="btn primary" data-dlg="end">Ver resultado</button>
@@ -482,23 +573,27 @@ function playerDialog(pid, t) {
     flag: () => addPoint(t, pid),
   });
 }
+// Índice del único máximo, o -1 si hay empate arriba
+function topIndex(v) { const mx = Math.max(...v); return v.filter((x) => x === mx).length === 1 ? v.indexOf(mx) : -1; }
+const teamIdxOf = (c, pid) => c.teams.findIndex((t) => t.players.includes(pid));
 function victimDialog(pid, t) {
-  const c = S.current, md = MODES[c.mode], rivals = c.teams[1 - t].players.filter((p) => !(md.kind === 'rounds' && c.out[p]));
+  const c = S.current, md = MODES[c.mode];
+  const rivals = c.teams.flatMap((tm, i) => (i === t ? [] : tm.players)).filter((p) => !(md.kind === 'rounds' && c.out[p]));
   const h = { none: () => doElim(pid, t, null) };
   rivals.forEach((r, i) => { h['v' + i] = () => doElim(pid, t, r); });
   dialog(`<h3>${esc(pname(pid))} eliminó a…</h3><div class="opts">
-    ${rivals.map((r, i) => `<button class="btn" data-dlg="v${i}">${esc(pname(r))}</button>`).join('')}
+    ${rivals.map((r, i) => `<button class="btn" data-dlg="v${i}" ${c.teams.length > 2 ? `style="border-left:4px solid ${c.teams[teamIdxOf(c, r)].color}"` : ''}>${esc(pname(r))}</button>`).join('')}
     <button class="btn ghost" data-dlg="none">Sin especificar</button></div>`, h);
 }
 function doElim(pid, t, victim) {
   const c = S.current;
   snap();
   stat(c, pid, 'elims');
-  if (victim) markOut(victim, 1 - t);
+  if (victim) markOut(victim, teamIdxOf(c, victim));
   ev(c, `🎯 ${pname(pid)} eliminó a ${victim ? pname(victim) : 'un rival'}`);
   tone(1047, 0.1); vib(80);
   save(); render();
-  if (victim) checkWipe(1 - t);
+  if (victim) checkWipe(teamIdxOf(c, victim));
 }
 function markOut(pid, t) {
   const c = S.current;
@@ -509,10 +604,14 @@ function checkWipe(t) {
   const c = S.current;
   if (MODES[c.mode].kind !== 'rounds' || c.mode === 'vip') return;
   const team = c.teams[t];
-  if (team.players.length && team.players.every((p) => c.out[p])) {
-    const w = 1 - t;
-    confirmDlg(`${esc(team.name)} sin jugadores`, `Todos los de ${esc(team.name)} fueron eliminados. ¿Gana la ronda ${esc(c.teams[w].name)}?`, `🏆 Gana ${esc(c.teams[w].name)}`, () => endRound(w, 'eliminación'));
-  }
+  if (!team || !team.players.length || !team.players.every((p) => c.out[p])) return;
+  // Solo se puede saber quién queda si todos los equipos tienen jugadores registrados
+  if (!c.teams.every((tm) => tm.players.length)) return;
+  const alive = c.teams.map((tm, i) => (tm.players.some((p) => !c.out[p]) ? i : -1)).filter((i) => i >= 0);
+  if (alive.length === 1) {
+    const w = alive[0];
+    confirmDlg(`${esc(team.name)} sin jugadores`, `Solo queda ${esc(c.teams[w].name)} en pie. ¿Gana la ronda?`, `🏆 Gana ${esc(c.teams[w].name)}`, () => endRound(w, 'eliminación'));
+  } else toast(`${team.name} fue eliminado por completo`);
 }
 
 function finishMatch() {
@@ -520,7 +619,7 @@ function finishMatch() {
   if (c.timer.running) tick();
   const md = MODES[c.mode], zone = md.kind === 'zone';
   const val = zone ? c.zone.acc.map((v) => Math.round(v / 1000)) : c.score;
-  const winner = val[0] > val[1] ? 0 : val[1] > val[0] ? 1 : -1;
+  const winner = topIndex(val);
   const stats = {};
   c.teams.forEach((t) => t.players.forEach((p) => { stats[p] = { elims: 0, outs: 0, flags: 0, ...c.stats[p] }; }));
   let mvp = null, best = 0;
@@ -531,7 +630,7 @@ function finishMatch() {
   const m = {
     id: c.id, date: c.started, mode: c.mode, cfg: c.cfg,
     teams: c.teams.map((t, i) => ({ ...t, score: val[i] })),
-    winner, stats, mvp, ms: c.totalMs + c.timer.elapsed,
+    winner, stats, mvp, gear: c.gear || {}, ms: c.totalMs + c.timer.elapsed,
     rounds: c.rounds, events: c.events,
   };
   S.matches.unshift(m); S.current = null; undoStack = [];
@@ -548,7 +647,7 @@ function viewMatch() {
   const wc = m.winner >= 0 ? m.teams[m.winner].color : '#94a3b8';
   const sc = (t) => (zone ? clockUp(t.score * 1000) : t.score);
   const roster = (t) => `<h3 style="color:${t.color}">${esc(t.name)}</h3>${t.players.length ? `<table><tr><th></th><th>Jugador</th><th>🎯</th><th>💀</th>${md.kind === 'points' ? '<th>🚩</th>' : ''}</tr>
-    ${t.players.map((p) => { const s = m.stats[p] || {}; return `<tr><td>${m.mvp === p ? '⭐' : ''}</td><td>${esc(pname(p))}</td><td>${s.elims || 0}</td><td>${s.outs || 0}</td>${md.kind === 'points' ? `<td>${s.flags || 0}</td>` : ''}</tr>`; }).join('')}</table>` : '<p class="muted small">Sin jugadores registrados</p>'}`;
+    ${t.players.map((p) => { const s = m.stats[p] || {}; return `<tr><td>${m.mvp === p ? '⭐' : ''}</td><td>${esc(pname(p))}${m.gear && m.gear[p] ? `<br><small class="muted">${esc(m.gear[p].name)}</small>` : ''}</td><td>${s.elims || 0}</td><td>${s.outs || 0}</td>${md.kind === 'points' ? `<td>${s.flags || 0}</td>` : ''}</tr>`; }).join('')}</table>` : '<p class="muted small">Sin jugadores registrados</p>'}`;
   return `
   <button class="back" data-go="history">‹ Historial</button>
   <div class="result" style="--c:${wc}">
@@ -589,6 +688,11 @@ function viewPlayer() {
     ${box(s.pts, 'Puntos')}${box(s.played, 'Partidas')}${box(s.played ? Math.round((s.wins / s.played) * 100) + '%' : '–', 'Victorias')}
     ${box(s.elims, 'Eliminaciones')}${box(s.outs, 'Veces eliminado')}${box(kd(s), 'E/M')}
     ${box(s.flags, 'Capturas')}${box(s.mvp, 'MVP')}${box(s.wins, 'Ganadas')}
+  </section>
+  <section><div class="row-between"><h2>Sus marcadoras</h2><button class="btn small" data-act="pmarkerform" data-id="${p.id}">+ Agregar</button></div>
+    ${(p.markers || []).length ? `<ul class="list">${p.markers.map((mk) => `<li><button data-act="pmarkerform" data-id="${p.id}" data-m="${mk.id}"><div class="mrow"><b>🔫 ${esc(mk.name)}</b><small>${GTYPES[mk.type]} · ${GMODES[mk.mode]} · ⚡${firepower(mk)}</small></div><span>✏️</span></button></li>`).join('')}</ul>` : ''}
+    ${S.profile && S.profile.playerId === p.id && (S.markers || []).length ? `<p class="muted small">Además aparecen tus ${S.markers.length} marcadora${S.markers.length === 1 ? '' : 's'} de Mi perfil.</p>` : ''}
+    ${!(p.markers || []).length && !(S.profile && S.profile.playerId === p.id && (S.markers || []).length) ? '<p class="muted small">Guarda sus marcadoras para elegirlas con un toque en la partida.</p>' : ''}
   </section>
   ${mine.length ? `<section><h2>Últimas partidas</h2><ul class="list">${mine.map((m) => matchRow(m, p.id)).join('')}</ul></section>` : ''}
   <div class="actions"><button class="btn" data-act="rename" data-id="${p.id}">✏️ Renombrar</button><button class="btn danger" data-act="delplayer" data-id="${p.id}">Eliminar</button></div>`;
@@ -632,6 +736,12 @@ function viewMore() {
     <div class="setting"><span>📳 Vibración</span>${tg('vibrate')}</div>
     <label class="setting"><span>⛽ Minutos de recarga por defecto</span><input type="number" inputmode="numeric" min="1" max="30" data-reloadmin value="${S.settings.reloadMin}" style="width:80px;text-align:center"></label>
     <button class="btn wide" data-act="testsound">Probar bocina</button>
+  </section>
+  <section><h2>⚡ Potencia de fuego (para balancear)</h2>
+    <table class="firetbl"><tr><th></th><th>Tipo</th><th>Semi</th><th>Auto</th></tr>
+    ${Object.entries(GTYPES).map(([k, n]) => `<tr><td></td><td>${n}</td>${['semi', 'auto'].map((md) => `<td><input type="number" step="0.5" min="0" max="10" inputmode="decimal" data-fire="${k}.${md}" value="${fireTable()[k][md]}" aria-label="${n} ${md}"></td>`).join('')}</tr>`).join('')}
+    </table>
+    <p class="help small">El sorteo reparte parejo las automáticas y la suma de potencia de cada equipo. Con datos de ranking, primero empareja los puntos.</p>
   </section>
   ${typeof claudeSettingsHtml === 'function' ? claudeSettingsHtml() : ''}
   <section><h2>Respaldo</h2>
@@ -677,14 +787,32 @@ function importData(file) {
 
 /* ---------- Eventos ---------- */
 const ACT = {
-  mode: (d) => { setup.mode = d.k; setup.cfg = { ...MODES[d.k].defaults }; render(); },
-  color: (d) => { setup.teams[+d.i].color = d.c; render(); },
-  assign: (d) => { const t = +d.t; if (setup.assign[d.id] === t) delete setup.assign[d.id]; else setup.assign[d.id] = t; render(); },
+  mode: (d) => { if (d.k === 'vip' && setup.teams.length > 2) return toast('Escolta VIP es solo para 2 equipos'); setup.mode = d.k; setup.cfg = { ...MODES[d.k].defaults }; saveSetup(); render(); },
+  color: (d) => { setup.teams[+d.i].color = d.c; saveSetup(); render(); },
+  nteams: (d) => setTeamCount(+d.n),
   balance: balanceTeams,
+  ponoff: (d) => { const g = setup.present[d.id]; g.on = !g.on; saveSetup(); render(); },
+  cycleteam: (d) => { const a = setup.assign[d.id], n = a === undefined ? 0 : a + 1; if (n >= setup.teams.length) delete setup.assign[d.id]; else setup.assign[d.id] = n; saveSetup(); render(); },
+  pdel: (d) => { delete setup.present[d.id]; delete setup.assign[d.id]; saveSetup(); render(); },
+  gtype: (d) => setGear(d.id, { type: d.k }),
+  gmode: (d) => setGear(d.id, { mode: d.k }),
+  clearpresent: () => confirmDlg('Limpiar lista', 'Se quitan todos los jugadores de hoy y sus equipos. Los jugadores siguen guardados.', 'Limpiar', () => { setup.present = {}; setup.assign = {}; saveSetup(); render(); }),
+  addpresent: () => {
+    const rest = S.players.filter((p) => !setup.present[p.id]).sort((a, b) => a.name.localeCompare(b.name));
+    if (!rest.length) return toast(S.players.length ? 'Todos los jugadores ya están en la lista' : 'Crea un jugador nuevo primero');
+    dialog(`<h3>¿Quién vino hoy?</h3><form data-form="addpresent" class="fgrid"><div class="picklist">${rest.map((p) => `<label class="pick"><input type="checkbox" name="pid" value="${p.id}"><span>${esc(p.name)}</span></label>`).join('')}</div>
+      <div class="opts"><button type="button" class="btn ghost" data-act="pickall">Seleccionar todos</button><button class="btn primary">Agregar</button></div></form>`);
+  },
+  pickall: () => document.querySelectorAll('[data-form="addpresent"] input').forEach((i) => { i.checked = true; }),
   start: () => {
-    const md = MODES[setup.mode];
-    if (md.kind === 'rounds' && S.players.some((p) => setup.assign[p.id] !== undefined) && (countTeam(0) === 0 || countTeam(1) === 0)) {
-      return confirmDlg('Un equipo está vacío', 'Hay jugadores en un solo equipo. ¿Empezar de todos modos?', 'Empezar', startMatch);
+    const md = MODES[setup.mode], on = playing(), loose = on.filter((id) => setup.assign[id] === undefined);
+    if (loose.length) {
+      return dialog(`<h3>Faltan equipos</h3><p>${loose.length} jugador${loose.length === 1 ? '' : 'es'} con check no tiene${loose.length === 1 ? '' : 'n'} equipo: ${esc(loose.map((id) => findP(id).name).join(', '))}.</p>
+        <div class="opts"><button class="btn primary" data-dlg="bal">🎲 Sortear y empezar</button><button class="btn" data-dlg="go">Empezar sin ellos</button><button class="btn ghost" data-dlg="no">Cancelar</button></div>`,
+      { bal: () => { balanceTeams(); startMatch(); }, go: startMatch });
+    }
+    if (md.kind === 'rounds' && on.length && setup.teams.some((_, i) => !teamOf(i).length)) {
+      return confirmDlg('Un equipo está vacío', 'Hay equipos sin jugadores. ¿Empezar de todos modos?', 'Empezar', startMatch);
     }
     startMatch();
   },
@@ -721,8 +849,9 @@ const ACT = {
   rematch: (d) => {
     if (S.current) return toast('Hay una partida en curso');
     const m = S.matches.find((x) => x.id === d.id), assign = {};
-    m.teams.forEach((t, i) => t.players.forEach((p) => { assign[p] = i; }));
-    setup = newSetup({ mode: m.mode, cfg: m.cfg, teams: m.teams, assign });
+    const present = { ...((S.lastSetup && S.lastSetup.present) || {}) };
+    m.teams.forEach((t, i) => t.players.forEach((p) => { assign[p] = i; if (!present[p]) present[p] = { on: true, ...lastGear(p) }; else present[p].on = true; }));
+    setup = newSetup({ mode: m.mode, cfg: m.cfg, teams: m.teams, assign, present }); saveSetup();
     go('play');
   },
   delmatch: (d) => confirmDlg('Eliminar partida', 'Se borra del historial y el ranking se recalcula.', 'Eliminar', () => {
@@ -752,7 +881,14 @@ $('#overlay').addEventListener('click', closeDialog);
 const FORMS = {
   addplayer: (f) => {
     const p = addPlayer(f.elements.name.value);
-    if (p) { toast(`${p.name} agregado`); render(); const inp = $('[data-form="addplayer"] input'); if (inp) inp.focus(); }
+    if (!p) return;
+    if (view === 'play' && setup) { setup.present[p.id] = { on: true, ...lastGear(p.id) }; saveSetup(); }
+    toast(`${p.name} agregado`); render(); const inp = $('[data-form="addplayer"] input'); if (inp) inp.focus();
+  },
+  addpresent: (f) => {
+    const ids = [...f.querySelectorAll('input:checked')].map((i) => i.value);
+    ids.forEach((id) => { setup.present[id] = { on: true, ...lastGear(id) }; });
+    saveSetup(); closeDialog(); render(); if (ids.length) toast(`${ids.length} presente${ids.length === 1 ? '' : 's'}`);
   },
   rename: (f) => {
     const p = S.players.find((x) => x.id === f.dataset.id), n = f.elements.name.value.trim().replace(/\s+/g, ' ');
@@ -767,13 +903,21 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.dataset.cfg && setup) setup.cfg[el.dataset.cfg] = el.value;
-  if (el.dataset.tname !== undefined && setup) setup.teams[+el.dataset.tname].name = el.value;
+  if (el.dataset.cfg && setup) { setup.cfg[el.dataset.cfg] = el.value; saveSetup(); }
+  if (el.dataset.tname !== undefined && setup) { setup.teams[+el.dataset.tname].name = el.value; saveSetup(); }
   if (el.hasAttribute('data-field')) { S.settings.field = el.value; save(); }
+  if (el.dataset.fire) {
+    const [k, md] = el.dataset.fire.split('.'), v = parseFloat(el.value);
+    if (Number.isFinite(v) && v >= 0) { S.settings.fire = JSON.parse(JSON.stringify(fireTable())); S.settings.fire[k][md] = v; save(); }
+  }
   if (el.hasAttribute('data-reloadmin')) { S.settings.reloadMin = clamp(el.value, 1, 30, 5); save(); }
 });
 document.addEventListener('change', (e) => {
-  if (e.target.dataset.tname !== undefined) render();
+  if (e.target.dataset.tname !== undefined) { saveSetup(); render(); }
+  if (e.target.dataset.gear && setup) {
+    const id = e.target.dataset.gear, o = gearOptions(id).find((x) => x.id === e.target.value);
+    setGear(id, o ? { gear: o.id, type: o.type || 'woods', mode: o.mode || 'semi' } : { gear: null });
+  }
   if (e.target.id === 'importfile' && e.target.files[0]) importData(e.target.files[0]);
 });
 

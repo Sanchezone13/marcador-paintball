@@ -5,7 +5,8 @@ App web (PWA) para llevar las partidas de un campo de paintball desde un celular
 ## Funciones
 - **4 modos de juego**: Eliminación (al mejor de N rondas), Captura la bandera (meta de capturas), Rey de la colina (tiempo de control de zona) y Escolta VIP (papeles alternados por ronda).
 - **Temporizador para el árbitro**: cuenta regresiva de 3 s, bocina de inicio y fin, aviso al quedar 1 minuto, pitidos en los últimos 10 s, +1 min de tiempo extra, vibración y pantalla siempre encendida.
-- **Equipos**: nombre y color editables, asignación de jugadores y botón **Equilibrar** (reparto en serpiente por puntos de ranking).
+- **Jugadores de hoy**: eliges a los presentes (existentes o nuevos), su marcadora del día con un toque (guardadas por jugador; las de Mi perfil cuentan para tu jugador), el tipo (Speedball, Magfed, Woodsball) y el modo (Semi/Auto). Quitarle el check a alguien lo deja fuera de esa partida sin perder sus datos. La lista se conserva entre partidas.
+- **De 2 a 4 equipos** con nombre y color. **🎲 Sorteo balanceado**: prueba miles de repartos y elige al azar entre los más parejos. Con datos de ranking empareja primero los puntos, luego las automáticas y la potencia de fuego, luego los tipos; sin datos, automáticas/potencia y luego tipos. Potencia por defecto (editable en Más): Magfed 1/2, Woodsball 1.5/2.5, Speedball 2/3 (semi/auto). Escolta VIP solo con 2 equipos.
 - **Registro en vivo**: toca a un jugador para anotar a quién eliminó, si fue eliminado o si capturó la bandera. Detecta cuando un equipo se queda sin jugadores y propone el ganador de la ronda. **Deshacer** la última acción.
 - **Resultado** con MVP automático, tabla por jugador, bitácora y **Revancha** con los mismos equipos.
 - **Ranking** (podio y tabla) y **perfil** por jugador: partidas, % de victorias, eliminaciones, E/M, capturas, MVP.
