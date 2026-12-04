@@ -168,3 +168,11 @@ nav .dot.live { display: block; }
 
 .toast { position: fixed; left: 50%; bottom: calc(90px + var(--safe-b)); transform: translate(-50%, 20px); background: #fff; color: #111; padding: 10px 16px; border-radius: 12px; font-weight: 600; opacity: 0; pointer-events: none; transition: .2s; z-index: 30; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Tiempo de recarga (pantalla completa) */
+.reload { display: none; position: fixed; inset: 0; z-index: 15; background: radial-gradient(circle at 50% 30%, #2a0a08, var(--bg) 70%); padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + var(--safe-b)); overflow-y: auto; }
+.reload.show { display: flex; align-items: center; justify-content: center; }
+.rl-in { width: 100%; max-width: 480px; text-align: center; }
+.rl-icon { font-size: 3rem; }
+.reload h1 { font-size: 1.8rem; margin: 6px 0; }
+.reload .clock { margin: 18px 0 6px; font-size: clamp(5rem, 28vw, 9rem); }

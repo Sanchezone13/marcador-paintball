@@ -49,7 +49,7 @@ let audio = null;
 
 /* ---------- Datos ---------- */
 function defaults() {
-  return { players: [], matches: [], settings: { sound: true, vibrate: true, field: '' }, current: null, lastSetup: null };
+  return { players: [], matches: [], settings: { sound: true, vibrate: true, field: '', reloadMin: 5 }, current: null, reload: null, lastSetup: null };
 }
 function load() {
   try {
@@ -138,6 +138,7 @@ function render() {
   const views = { play: S.current ? viewLive : viewSetup, players: viewPlayers, player: viewPlayer, ranking: viewRanking, history: viewHistory, match: viewMatch, more: viewMore };
   $('#app').innerHTML = (views[view] || viewSetup)();
   if (view === 'play' && S.current) { updateLive(); requestWake(); }
+  renderReload();
 }
 
 /* ---------- Nueva partida ---------- */
@@ -159,7 +160,8 @@ function viewSetup() {
   if (!setup) setup = newSetup();
   const m = MODES[setup.mode];
   return `
-  <header class="top"><div><small>${esc(S.settings.field || 'Campo de paintball')}</small><h1>Nueva partida</h1></div></header>
+  <header class="top"><div><small>${esc(S.settings.field || 'Campo de paintball')}</small><h1>Nueva partida</h1></div>
+    <button class="btn small" data-act="reload">⛽ Recarga</button></header>
   <section><h2>Modo de juego</h2>
     <div class="modes">${Object.entries(MODES).map(([k, md]) => `<button class="mode ${k === setup.mode ? 'on' : ''}" data-act="mode" data-k="${k}"><span>${md.icon}</span><b>${md.name}</b></button>`).join('')}</div>
     <p class="muted small">${m.desc}</p>
@@ -287,6 +289,7 @@ function updateLive() {
 }
 
 function tick() {
+  tickReload();
   const c = S.current; if (!c) return;
   const t = c.timer, now = Date.now();
   if (t.pre) {
@@ -381,7 +384,61 @@ function endRound(winner, reason) {
   if (over) { horn(); return finishMatch(); }
   c.round++; c.out = {};
   save(); render(); horn();
-  toast(`Ronda ${c.round}: ¡listos!`);
+  dialog(`<h3>Ronda ${c.round - 1} terminada</h3><p>${scoreLine(c)}. Sigue la ronda ${c.round} de ${c.cfg.rounds}.</p><div class="opts">
+    <button class="btn primary" data-dlg="r">⛽ Tiempo de recarga (${S.settings.reloadMin} min)</button>
+    <button class="btn" data-dlg="o">Otro tiempo de recarga…</button>
+    <button class="btn ghost" data-dlg="n">Seguir sin recarga</button></div>`,
+  { r: () => startReload(S.settings.reloadMin), o: reloadDialog });
+}
+
+/* ---------- Tiempo de recarga (aire y pintura entre rondas o partidas) ---------- */
+function reloadDialog() {
+  const opts = [...new Set([2, 3, 5, 10, S.settings.reloadMin])].sort((a, b) => a - b);
+  const h = {}; opts.forEach((m) => { h['m' + m] = () => startReload(m); });
+  dialog(`<h3>⛽ Tiempo de recarga</h3><p>Para cargar aire y pintura. Suena la bocina al terminar.</p><div class="opts">
+    ${opts.map((m) => `<button class="btn ${m === S.settings.reloadMin ? 'primary' : ''}" data-dlg="m${m}">${m} minutos</button>`).join('')}
+    <button class="btn ghost" data-dlg="no">Cancelar</button></div>`, h);
+}
+function startReload(min) {
+  if (S.current && (S.current.timer.running || S.current.timer.pre)) return toast('Pausa la partida antes de la recarga');
+  ac();
+  S.reload = { end: Date.now() + min * 60000, dur: min * 60000, warned: false, lastBeep: null };
+  save(); requestWake(); tone(660, 0.2); vib(100);
+  renderReload();
+}
+function stopReload(msg) {
+  S.reload = null; save(); renderReload();
+  if (!S.current) releaseWake();
+  if (msg) toast(msg);
+}
+function renderReload() {
+  const el = $('#reload'), r = S.reload;
+  el.classList.toggle('show', !!r);
+  if (!r) { el.innerHTML = ''; return; }
+  const c = S.current, next = c ? (MODES[c.mode].kind === 'rounds' ? `Sigue: ronda ${c.round} de ${c.cfg.rounds}` : `Partida en curso: ${MODES[c.mode].name}`) : 'Entre partidas';
+  el.innerHTML = `<div class="rl-in">
+    <div class="rl-icon">⛽</div><h1>Tiempo de recarga</h1>
+    <p class="muted">Carguen aire y pintura · ${esc(next)}</p>
+    <div id="rclock" class="clock">${clock(r.end - Date.now())}</div>
+    <div class="bar"><i id="rbar"></i></div>
+    <div class="tctrl"><button class="btn" data-act="reloadadd">+1 min</button><button class="btn big primary" data-act="reloadskip">✔ ¡Listos!</button></div>
+    <button class="btn ghost wide" data-act="reloadcancel">Cancelar recarga</button></div>`;
+  updateReload();
+}
+function updateReload() {
+  const r = S.reload, el = $('#rclock'); if (!r || !el) return;
+  const rem = r.end - Date.now();
+  el.textContent = clock(rem);
+  el.className = 'clock' + (rem <= 10000 ? ' end' : rem <= 60000 ? ' warn' : '');
+  $('#rbar').style.width = Math.min(100, (1 - rem / r.dur) * 100) + '%';
+}
+function tickReload() {
+  const r = S.reload; if (!r) return;
+  const rem = r.end - Date.now(), sec = Math.ceil(rem / 1000);
+  if (rem <= 0) { horn(); vib([500, 200, 500]); return stopReload('⛽ Se acabó la recarga: ¡a jugar!'); }
+  if (!r.warned && rem <= 60000 && r.dur > 60000) { r.warned = true; warnBeep(); toast('⛽ Queda 1 minuto de recarga'); save(); }
+  if (sec <= 10 && sec !== r.lastBeep) { r.lastBeep = sec; beep(); }
+  updateReload();
 }
 
 function addPoint(t, pid) {
@@ -500,6 +557,7 @@ function viewMatch() {
   ${m.mvp ? `<section class="mvp"><span>⭐</span><div><small class="muted">MVP de la partida</small><br><b>${esc(pname(m.mvp))}</b> · ${(m.stats[m.mvp] || {}).elims || 0} eliminaciones${(m.stats[m.mvp] || {}).flags ? `, ${m.stats[m.mvp].flags} capturas` : ''}</div></section>` : ''}
   <section>${m.teams.map(roster).join('<div style="height:14px"></div>')}</section>
   ${m.events.length ? `<section><details><summary>Bitácora (${m.events.length})</summary><ul class="log">${m.events.map((e) => `<li><span>${clockUp(e.ms)}</span>${esc(e.text)}</li>`).join('')}</ul></details></section>` : ''}
+  <button class="btn wide" data-act="reload" style="margin-bottom:10px">⛽ Tiempo de recarga</button>
   <div class="actions"><button class="btn primary" data-act="rematch" data-id="${m.id}">🔁 Revancha</button><button class="btn danger" data-act="delmatch" data-id="${m.id}">Eliminar</button></div>`;
 }
 
@@ -569,6 +627,7 @@ function viewMore() {
     <label class="muted small">Nombre del campo<input data-field value="${esc(S.settings.field)}" placeholder="Campo de paintball" maxlength="40"></label>
     <div class="setting"><span>🔊 Sonidos (bocina, cuenta regresiva)</span>${tg('sound')}</div>
     <div class="setting"><span>📳 Vibración</span>${tg('vibrate')}</div>
+    <label class="setting"><span>⛽ Minutos de recarga por defecto</span><input type="number" inputmode="numeric" min="1" max="30" data-reloadmin value="${S.settings.reloadMin}" style="width:80px;text-align:center"></label>
     <button class="btn wide" data-act="testsound">Probar bocina</button>
   </section>
   <section><h2>Respaldo</h2>
@@ -580,6 +639,7 @@ function viewMore() {
     <div class="help">
       <p><b>1.</b> En <b>Partida</b> elige el modo, el tiempo y asigna a cada jugador a un equipo (o usa <b>Equilibrar</b>).</p>
       <p><b>2.</b> El árbitro pulsa <b>Iniciar</b>: suena una cuenta de 3 segundos y la bocina. Avisa al quedar 1 minuto y en los últimos 10 segundos. La pantalla se mantiene encendida.</p>
+      <p><b>⛽ Recarga:</b> al terminar cada ronda (o desde <b>Partida</b> y el resultado) puedes iniciar un tiempo de recarga para cargar aire y pintura. Avisa al quedar 1 minuto y suena la bocina al terminar.</p>
       <p><b>3.</b> Toca a un jugador para registrar una eliminación o una captura. Con <b>↶</b> deshaces el último cambio.</p>
       <p><b>Instalar:</b> en Chrome (Android o PC) usa el menú ⋮ → <b>Instalar app</b> o <b>Agregar a pantalla principal</b>. En iPhone, Safari → Compartir → <b>Agregar a inicio</b>. Funciona sin internet.</p>
     </div>
@@ -665,6 +725,10 @@ const ACT = {
   }, true),
   setting: (d) => { S.settings[d.k] = !S.settings[d.k]; save(); render(); },
   testsound: () => { ac(); horn(); },
+  reload: reloadDialog,
+  reloadadd: () => { S.reload.end += 60000; S.reload.dur += 60000; if (S.reload.end - Date.now() > 60000) S.reload.warned = false; save(); updateReload(); toast('+1 minuto de recarga'); },
+  reloadskip: () => { horn(); stopReload('¡A jugar!'); },
+  reloadcancel: () => stopReload(),
   export: exportData,
   import: () => $('#importfile').click(),
   wipe: () => confirmDlg('Borrar todo', 'Se borran jugadores, partidas y ajustes de este dispositivo. No se puede deshacer.', 'Borrar todo', () => {
@@ -697,6 +761,7 @@ document.addEventListener('input', (e) => {
   if (el.dataset.cfg && setup) setup.cfg[el.dataset.cfg] = el.value;
   if (el.dataset.tname !== undefined && setup) setup.teams[+el.dataset.tname].name = el.value;
   if (el.hasAttribute('data-field')) { S.settings.field = el.value; save(); }
+  if (el.hasAttribute('data-reloadmin')) { S.settings.reloadMin = clamp(el.value, 1, 30, 5); save(); }
 });
 document.addEventListener('change', (e) => {
   if (e.target.dataset.tname !== undefined) render();
@@ -704,6 +769,7 @@ document.addEventListener('change', (e) => {
 });
 
 /* ---------- Inicio ---------- */
+if (S.reload && S.reload.end < Date.now()) S.reload = null;
 if (S.current) { const t = S.current.timer; if (t.pre) t.pre = null; if (t.running) t.last = t.last || Date.now(); }
 startTick();
 render();
