@@ -127,9 +127,9 @@ function viewMarker() {
       ${cl.notes ? `<p class="small muted">${esc(cl.notes)}</p>` : ''}
       ${cl.sources && cl.sources.length ? `<details><summary>Fuentes (${cl.sources.length})</summary><ul class="recs">${cl.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a></li>`).join('')}</ul></details>` : ''}
       <p class="small muted">Consultado el ${fday(cl.updated)} · confianza ${esc(cl.confidence || 'media')}. Verifica con el manual oficial ante cualquier duda.</p>
-      <button class="btn wide" data-act="askclaude" data-id="${m.id}">🔄 Buscar de nuevo</button>`
+      ${claudeButtons(m, true)}`
     : `<p class="muted small">Claude busca en internet el manual de tu ${esc(m.brand)} ${esc(m.model)} y arma el plan de servicio y las recomendaciones.</p>
-      <button class="btn primary wide" data-act="askclaude" data-id="${m.id}">🔎 Buscar manual con Claude</button>`}
+      ${claudeButtons(m, false)}`}
   </section>
 
   <section><div class="row-between"><h2>Historial de servicios</h2><button class="btn small" data-act="svcform" data-id="${m.id}">+ Registrar</button></div>
@@ -150,7 +150,7 @@ function markerForm(m) {
       <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${(m.mode || 'semi') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
     <label>Número de serie (opcional)<input name="serial" maxlength="40" value="${esc(m.serial || '')}" autocomplete="off"></label>
     <label>Notas<input name="notes" maxlength="200" value="${esc(m.notes || '')}" autocomplete="off"></label>
-    ${!m.id ? `<p class="small muted">${claudeKey() ? '🤖 Al guardar, Claude buscará el manual y el plan de servicio.' : '🤖 Configura tu llave de Claude en <b>Más</b> para que busque el manual automáticamente.'}</p>` : ''}
+    ${!m.id ? `<p class="small muted">${claudeKey() ? '🤖 Al guardar, Claude buscará el manual y el plan de servicio.' : '🤖 Al guardar, te ayudo a pedirle a Claude el manual y el plan de servicio.'}</p>` : ''}
     <div class="opts"><button class="btn primary">Guardar</button></div>
   </form>`);
 }
@@ -191,11 +191,41 @@ let claudeAbort = null;
 function claudeSettingsHtml() {
   const k = claudeKey();
   return `<section><h2>🤖 Conexión con Claude</h2>
-    <p class="help">Para buscar el manual de tus marcadoras y armar el plan de servicio, la app usa la API de Claude con tu propia llave. Créala en <b>console.anthropic.com</b> → API Keys (se paga aparte de la suscripción de Claude; cada búsqueda cuesta unos centavos de dólar). La llave se guarda solo en este dispositivo y no se incluye en los respaldos.</p>
-    ${k ? `<p class="small">Llave guardada: <code>${esc(k.slice(0, 10))}…${esc(k.slice(-4))}</code></p>
-      <div class="actions"><button class="btn" data-act="testkey">Probar conexión</button><button class="btn danger" data-act="delkey">Quitar llave</button></div>`
-    : `<form class="add" data-form="apikey"><input name="key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"><button class="btn">Guardar</button></form>`}
+    <p class="help">Claude busca el manual de tus marcadoras y arma su plan de servicio. Hay dos formas de usarlo; puedes tener las dos.</p>
+    <details class="howto" ${k ? '' : 'open'}><summary>📋 Forma 1 · Con tu plan de Claude (Pro o Max), sin costo extra</summary>
+      <ol class="steps">
+        <li>Entra a <b>Perfil</b>, abre una marcadora y toca <b>📋 Preguntarle a Claude</b>.</li>
+        <li>Toca <b>Copiar pregunta</b>: la app copia una pregunta lista con la marca, el modelo y el formato de respuesta.</li>
+        <li>Toca <b>Abrir Claude</b> (se abre la app de Claude o claude.ai) e inicia sesión con tu cuenta.</li>
+        <li>Pega la pregunta en un chat nuevo (mantén presionado → <b>Pegar</b>) y envíala. Si Claude no busca en internet, activa <b>Búsqueda web</b> en el menú de herramientas del chat y vuelve a enviarla.</li>
+        <li>Cuando termine, copia su respuesta completa con el botón <b>Copiar</b> que aparece debajo del mensaje.</li>
+        <li>Regresa a esta app, toca <b>Pegar respuesta</b> (o pégala en el cuadro) y luego <b>Leer respuesta</b>.</li>
+        <li>Revisa el plan que propone y toca <b>Usar este plan</b>.</li>
+      </ol>
+    </details>
+    <details class="howto" ${k ? 'open' : ''}><summary>⚡ Forma 2 · Automática con llave de API (prepago aparte)</summary>
+      <ol class="steps">
+        <li>Entra a <b>console.anthropic.com</b> (puede llevarte a platform.claude.com) y crea tu cuenta o inicia sesión. Es una cuenta aparte de tu plan de Claude.</li>
+        <li>En <b>Billing</b>, agrega saldo con tarjeta (es prepago; con 5 dólares alcanza para muchas búsquedas).</li>
+        <li>Recomendado: en <b>Limits</b>, pon un límite de gasto mensual bajo.</li>
+        <li>En <b>API Keys</b> toca <b>Create Key</b>, ponle un nombre (p. ej. "Marcador Paintball") y <b>cópiala en ese momento</b>: solo se muestra una vez. Empieza con <code>sk-ant-</code>.</li>
+        <li>Pégala abajo y toca <b>Guardar</b>. La app comprueba que funcione (eso no cuesta).</li>
+        <li>Listo: al agregar una marcadora, Claude busca su manual solo. En las que ya tengas, toca <b>⚡ Búsqueda automática</b>.</li>
+      </ol>
+      <p class="help small">Cada búsqueda cuesta unos centavos de dólar; en la consola, en <b>Usage</b>, ves lo que llevas. La llave se guarda solo en este dispositivo y no va en los respaldos. No la compartas: si alguien la ve, bórrala en la consola y crea otra.</p>
+      ${k ? `<p class="small">Llave guardada: <code>${esc(k.slice(0, 10))}…${esc(k.slice(-4))}</code></p>
+        <div class="actions"><button class="btn" data-act="testkey">Probar conexión</button><button class="btn danger" data-act="delkey">Quitar llave</button></div>`
+      : `<form class="add" data-form="apikey"><input name="key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="Llave de API"><button class="btn">Guardar</button></form>`}
+    </details>
   </section>`;
+}
+function claudeButtons(m, again) {
+  const k = claudeKey();
+  return k
+    ? `<button class="btn ${again ? '' : 'primary'} wide" data-act="autosearch" data-id="${m.id}">⚡ ${again ? 'Buscar de nuevo (automática)' : 'Búsqueda automática'}</button>
+       <button class="btn ghost wide" data-act="manualclaude" data-id="${m.id}">📋 Preguntarle a Claude (copiar y pegar)</button>`
+    : `<button class="btn ${again ? '' : 'primary'} wide" data-act="manualclaude" data-id="${m.id}">📋 ${again ? 'Preguntarle de nuevo a Claude' : 'Preguntarle a Claude'}</button>
+       <p class="small muted" style="margin-top:8px">¿Lo quieres automático? Configúralo en <button class="linkbtn inline" data-go="more">Más → Conexión con Claude</button>.</p>`;
 }
 const API_HEADERS = (k) => ({
   'content-type': 'application/json',
@@ -249,12 +279,39 @@ Responde SOLO con un objeto JSON, sin texto antes ni después, con esta forma:
 }
 Incluye al menos la limpieza/lubricación (clean), los o-rings (orings) y el mantenimiento mayor (major). Usa "jornadas" = días de juego.`;
 
-async function askClaude(m) {
+function askClaude(m) {
+  if (claudeKey()) return autoSearch(m);
+  dialog(`<h3>🤖 ¿Buscamos el manual?</h3><p>Claude puede buscar el manual de la <b>${esc(m.brand)} ${esc(m.model)}</b> y proponerte el plan de servicio.</p>
+    <div class="opts"><button class="btn primary" data-dlg="man">📋 Preguntarle a Claude (con tu plan, sin costo extra)</button>
+    <button class="btn" data-dlg="cfg">⚡ Configurar la búsqueda automática</button><button class="btn ghost" data-dlg="no">Ahora no</button></div>`,
+  { man: () => manualFlow(m), cfg: () => go('more') });
+}
+
+// Forma 1: copiar la pregunta, preguntarle en la app de Claude y pegar la respuesta
+function manualPrompt(m) {
+  return SYSTEM_PROMPT.replace('Responde SOLO con un objeto JSON', 'Busca en internet. Al final responde SOLO con un objeto JSON dentro de un bloque ```json')
+    .replace('"confidence": "alta" | "media" | "baja"', '"confidence": "alta" | "media" | "baja",\n  "sources": [{"title": "página consultada", "url": "https://..."}]')
+    + `
+
+Marcadora de paintball: marca "${m.brand}", modelo "${m.model}". Encuentra su manual y su programa de mantenimiento.`;
+}
+function manualFlow(m) {
+  dialog(`<h3>📋 Preguntarle a Claude</h3>
+    <ol class="steps">
+      <li><b>Copia la pregunta</b> (ya incluye la marca y el modelo).<br><button type="button" class="btn small primary" data-act="copyprompt" data-id="${m.id}">📋 Copiar pregunta</button></li>
+      <li><b>Abre Claude</b> e inicia sesión con tu cuenta.<br><a class="btn small" href="https://claude.ai/new" target="_blank" rel="noopener">Abrir Claude ↗</a></li>
+      <li>Pega la pregunta en un chat nuevo y envíala. Si no busca en internet, activa <b>Búsqueda web</b> en las herramientas del chat.</li>
+      <li>Cuando termine, toca <b>Copiar</b> debajo de su respuesta y regresa aquí.</li>
+      <li><b>Pega la respuesta</b> y toca <b>Leer respuesta</b>.</li>
+    </ol>
+    <form data-form="claudepaste" data-id="${m.id}" class="fgrid">
+      <textarea name="answer" rows="5" placeholder="Pega aquí la respuesta de Claude" aria-label="Respuesta de Claude"></textarea>
+      <div class="opts"><button type="button" class="btn" data-act="pasteclip">📥 Pegar respuesta</button><button class="btn primary">Leer respuesta</button><button type="button" class="btn ghost" data-act="closedlg">Cerrar</button></div>
+    </form>`);
+}
+
+async function autoSearch(m) {
   const key = claudeKey();
-  if (!key) {
-    return dialog(`<h3>🤖 Conecta Claude</h3><p>Para buscar el manual necesitas tu llave de la API de Claude. Se configura una sola vez en <b>Más → Conexión con Claude</b>.</p>
-      <div class="opts"><button class="btn primary" data-dlg="go">Ir a configurarla</button><button class="btn ghost" data-dlg="no">Ahora no</button></div>`, { go: () => go('more') });
-  }
   claudeAbort = new AbortController();
   dialog(`<h3>🔎 Buscando el manual…</h3><p>Claude está buscando en internet el manual de la <b>${esc(m.brand)} ${esc(m.model)}</b> y armando el plan de servicio. Puede tardar 1 o 2 minutos.</p>
     <div class="spinner" aria-hidden="true"></div><div class="opts"><button class="btn ghost" data-dlg="cancel">Cancelar</button></div>`,
@@ -291,17 +348,23 @@ async function askClaude(m) {
   } catch (e) {
     $('#overlay').addEventListener('click', closeDialog);
     if (e.name === 'AbortError') { toast('Búsqueda cancelada'); return; }
-    dialog(`<h3>No se pudo completar</h3><p>${esc(e.message === 'Failed to fetch' ? 'Sin conexión a internet o la llave fue rechazada.' : e.message)}</p><div class="opts"><button class="btn" data-dlg="retry">Reintentar</button><button class="btn ghost" data-dlg="no">Cerrar</button></div>`, { retry: () => askClaude(m) });
+    dialog(`<h3>No se pudo completar</h3><p>${esc(e.message === 'Failed to fetch' ? 'Sin conexión a internet o la llave fue rechazada.' : e.message)}</p><div class="opts"><button class="btn" data-dlg="retry">Reintentar</button><button class="btn ghost" data-dlg="no">Cerrar</button></div>`, { retry: () => autoSearch(m) });
   } finally { claudeAbort = null; }
 }
 
 // Convierte la respuesta de Claude en un plan validado (los datos de la API nunca se insertan como HTML)
 function parsePlan(res) {
   const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const cites = [];
+  res.content.forEach((b) => (b.citations || []).forEach((c) => cites.push(c)));
+  return parsePlanText(text, cites);
+}
+function parsePlanText(text, cites) {
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   const raw = fence ? fence[1] : text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
   let d;
-  try { d = JSON.parse(raw); } catch (e) { throw new Error('Claude respondió en un formato inesperado. Intenta de nuevo.'); }
+  try { d = JSON.parse(raw); } catch (e) { throw new Error('No encontré el plan en la respuesta. Asegúrate de copiar la respuesta completa de Claude (con el bloque de código).'); }
+  if (!d || typeof d !== 'object') throw new Error('No encontré el plan en la respuesta.');
   const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
   const intervals = (Array.isArray(d.intervals) ? d.intervals : []).slice(0, 10).map((iv, i) => ({
     key: str(iv.key, 20) || 'other' + i,
@@ -315,9 +378,9 @@ function parsePlan(res) {
   if (!intervals.length) throw new Error('Claude no encontró intervalos de servicio para este modelo.');
   // Fuentes: citas de la búsqueda web
   const sources = [], urls = new Set();
-  res.content.forEach((b) => (b.citations || []).forEach((c) => {
-    const u = safeUrl(c.url); if (u && !urls.has(u) && sources.length < 8) { urls.add(u); sources.push({ url: u, title: str(c.title, 120) }); }
-  }));
+  [...(cites || []), ...(Array.isArray(d.sources) ? d.sources : [])].forEach((c) => {
+    const u = c && safeUrl(c.url); if (u && !urls.has(u) && sources.length < 8) { urls.add(u); sources.push({ url: u, title: str(c.title, 120) }); }
+  });
   const manualUrl = d.manual && safeUrl(d.manual.url);
   return {
     by: 'claude', updated: today(),
@@ -406,6 +469,24 @@ Object.assign(ACT, {
     p.intervals.splice(+f.dataset.i, 1); save(); closeDialog(); render();
   },
   askclaude: (d) => askClaude(findM(d.id)),
+  autosearch: (d) => autoSearch(findM(d.id)),
+  manualclaude: (d) => manualFlow(findM(d.id)),
+  closedlg: () => closeDialog(),
+  copyprompt: async (d) => {
+    const txt = manualPrompt(findM(d.id));
+    try { await navigator.clipboard.writeText(txt); toast('✓ Pregunta copiada: ahora abre Claude'); }
+    catch (e) {
+      // Sin permiso de portapapeles: se muestra para copiarla a mano
+      const ta = document.createElement('textarea'); ta.value = txt; ta.rows = 6; ta.readOnly = true; ta.className = 'copybox';
+      const btn = document.querySelector('[data-act="copyprompt"]'); btn.after(ta); ta.focus(); ta.select();
+      toast('Mantén presionado el texto y elige Copiar');
+    }
+  },
+  pasteclip: async () => {
+    const ta = $('[data-form="claudepaste"] textarea');
+    try { const t = await navigator.clipboard.readText(); if (t) { ta.value = t; toast('Respuesta pegada'); } else toast('El portapapeles está vacío'); }
+    catch (e) { ta.focus(); toast('Mantén presionado el cuadro y elige Pegar'); }
+  },
   testkey: testKey,
   delkey: () => confirmDlg('Quitar llave', 'La app dejará de poder consultar a Claude en este dispositivo.', 'Quitar', () => { localStorage.removeItem(CLAUDE_KEY); render(); }, true),
   tankform: (d) => {
@@ -436,6 +517,12 @@ Object.assign(ACT, {
 function ensurePlan(m) { if (!m.plan) m.plan = { intervals: DEFAULT_INTERVALS(), by: 'manual' }; return m.plan; }
 
 Object.assign(FORMS, {
+  claudepaste: (f) => {
+    const m = findM(f.dataset.id), text = f.elements.answer.value;
+    if (!text.trim()) return toast('Primero pega la respuesta de Claude');
+    try { const p = parsePlanText(text, []); p.via = 'manual'; showPlan(m, p); }
+    catch (e) { toast(e.message); }
+  },
   pmarker: (f) => {
     const p = findP(f.dataset.id), name = f.elements.name.value.trim().replace(/\s+/g, ' ');
     if (!name) return;
@@ -455,7 +542,7 @@ Object.assign(FORMS, {
     save(); closeDialog();
     const isNew = !f.dataset.id;
     go('marker', m.id);
-    if ((isNew || changedModel) && claudeKey()) askClaude(m);
+    if (isNew || changedModel) askClaude(m);
   },
   service: (f) => {
     const m = findM(f.dataset.id), key = f.elements.key.value, iv = planOf(m).intervals.find((x) => x.key === key);

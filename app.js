@@ -751,7 +751,7 @@ function viewMore() {
   </section>
   <section><h2>Cómo usarla</h2>
     <div class="help">
-      <p><b>1.</b> En <b>Partida</b> elige el modo, el tiempo y asigna a cada jugador a un equipo (o usa <b>Equilibrar</b>).</p>
+      <p><b>1.</b> En <b>Partida</b> elige el modo y el número de equipos. Con <b>+ Presentes</b> marca quién vino, su marcadora, tipo y modo; los que tengan ✓ entran al sorteo. Toca <b>🎲 Sortear equipos balanceados</b>.</p>
       <p><b>2.</b> El árbitro pulsa <b>Iniciar</b>: suena una cuenta de 3 segundos y la bocina. Avisa al quedar 1 minuto y en los últimos 10 segundos. La pantalla se mantiene encendida.</p>
       <p><b>⛽ Recarga:</b> al terminar cada ronda (o desde <b>Partida</b> y el resultado) puedes iniciar un tiempo de recarga para cargar aire y pintura. Avisa al quedar 1 minuto y suena la bocina al terminar.</p>
       <p><b>3.</b> Toca a un jugador para registrar una eliminación o una captura. Con <b>↶</b> deshaces el último cambio.</p>

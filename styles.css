@@ -238,3 +238,11 @@ a { color: var(--accent-hi); }
 .firetbl input { width: 70px; text-align: center; padding: 6px; }
 .firetbl td, .firetbl th { text-align: center; }
 .firetbl td:nth-child(2) { text-align: left; }
+.howto { margin-bottom: 10px; }
+.howto summary { padding: 2px 0; }
+.steps { padding-left: 22px; margin: 10px 0; }
+.steps li { margin-bottom: 10px; font-size: .92rem; color: var(--text); }
+.steps .btn { margin-top: 6px; display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+.steps .btn.primary { color: #fff; }
+textarea { font: inherit; font-size: .85rem; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; resize: vertical; }
+.copybox { margin-top: 8px; }
