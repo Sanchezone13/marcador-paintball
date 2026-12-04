@@ -689,11 +689,12 @@ function viewPlayer() {
     ${box(s.elims, 'Eliminaciones')}${box(s.outs, 'Veces eliminado')}${box(kd(s), 'E/M')}
     ${box(s.flags, 'Capturas')}${box(s.mvp, 'MVP')}${box(s.wins, 'Ganadas')}
   </section>
-  <section><div class="row-between"><h2>Sus marcadoras</h2><button class="btn small" data-act="pmarkerform" data-id="${p.id}">+ Agregar</button></div>
+  ${S.profile && S.profile.playerId === p.id ? `<section><div class="row-between"><h2>Mis marcadoras</h2><button class="btn small" data-act="newmarker">+ Agregar</button></div>
+    ${(S.markers || []).length ? `<ul class="list">${S.markers.map((mk) => `<li><button data-act="openmarker" data-id="${mk.id}"><div class="mrow"><b>🔫 ${esc(markerName(mk))}</b><small>${GTYPES[mk.type || 'woods']} · ${GMODES[mk.mode || 'semi']} · ⚡${firepower({ type: mk.type || 'woods', mode: mk.mode || 'semi' })}</small></div><span>›</span></button></li>`).join('')}</ul>` : '<p class="muted small">Agrega tus marcadoras: son las mismas de la pestaña Perfil, con su plan de servicio.</p>'}
+  </section>` : `<section><div class="row-between"><h2>Sus marcadoras</h2><button class="btn small" data-act="pmarkerform" data-id="${p.id}">+ Agregar</button></div>
     ${(p.markers || []).length ? `<ul class="list">${p.markers.map((mk) => `<li><button data-act="pmarkerform" data-id="${p.id}" data-m="${mk.id}"><div class="mrow"><b>🔫 ${esc(mk.name)}</b><small>${GTYPES[mk.type]} · ${GMODES[mk.mode]} · ⚡${firepower(mk)}</small></div><span>✏️</span></button></li>`).join('')}</ul>` : ''}
-    ${S.profile && S.profile.playerId === p.id && (S.markers || []).length ? `<p class="muted small">Además aparecen tus ${S.markers.length} marcadora${S.markers.length === 1 ? '' : 's'} de Mi perfil.</p>` : ''}
-    ${!(p.markers || []).length && !(S.profile && S.profile.playerId === p.id && (S.markers || []).length) ? '<p class="muted small">Guarda sus marcadoras para elegirlas con un toque en la partida.</p>' : ''}
-  </section>
+    ${!(p.markers || []).length ? '<p class="muted small">Guarda sus marcadoras para elegirlas con un toque en la partida.</p>' : ''}
+  </section>`}
   ${mine.length ? `<section><h2>Últimas partidas</h2><ul class="list">${mine.map((m) => matchRow(m, p.id)).join('')}</ul></section>` : ''}
   <div class="actions"><button class="btn" data-act="rename" data-id="${p.id}">✏️ Renombrar</button><button class="btn danger" data-act="delplayer" data-id="${p.id}">Eliminar</button></div>`;
 }

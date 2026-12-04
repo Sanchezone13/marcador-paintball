@@ -246,3 +246,7 @@ a { color: var(--accent-hi); }
 .steps .btn.primary { color: #fff; }
 textarea { font: inherit; font-size: .85rem; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; resize: vertical; }
 .copybox { margin-top: 8px; }
+
+/* iPhone hace zoom al tocar campos con letra menor a 16px: todos los campos a 16px */
+input, select, textarea { font-size: 16px !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }

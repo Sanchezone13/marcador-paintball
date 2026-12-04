@@ -144,7 +144,7 @@ function markerForm(m) {
   dialog(`<h3>${m.id ? 'Editar marcadora' : 'Nueva marcadora'}</h3>
   <form data-form="marker" data-id="${m.id || ''}" class="fgrid">
     <label>Marca<input name="brand" required maxlength="40" value="${esc(m.brand || '')}" placeholder="p. ej. Planet Eclipse" autocomplete="off"></label>
-    <label>Modelo<input name="model" required maxlength="60" value="${esc(m.model || '')}" placeholder="p. ej. CS3" autocomplete="off"></label>
+    <label>Modelo<input name="model" maxlength="60" value="${esc(m.model || '')}" placeholder="p. ej. CS3" autocomplete="off"></label>
     <label>Apodo (opcional)<input name="nickname" maxlength="30" value="${esc(m.nickname || '')}" autocomplete="off"></label>
     <div class="cfg"><label>Tipo<select name="type">${Object.entries(GTYPES).map(([k, n]) => `<option value="${k}" ${(m.type || 'woods') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${(m.mode || 'semi') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
@@ -424,7 +424,7 @@ Object.assign(ACT, {
   pickme: () => {
     if (!S.players.length) return dialog('<h3>¿Quién eres?</h3><p>Primero agrégate como jugador en la pestaña Jugadores.</p><div class="opts"><button class="btn primary" data-dlg="go">Ir a Jugadores</button></div>', { go: () => go('players') });
     const h = { none: () => { S.profile.playerId = null; save(); render(); } };
-    S.players.forEach((p, i) => { h['p' + i] = () => { S.profile.playerId = p.id; save(); render(); }; });
+    S.players.forEach((p, i) => { h['p' + i] = () => { S.profile.playerId = p.id; mergeMyMarkers(); save(); render(); }; });
     dialog(`<h3>¿Cuál jugador eres?</h3><div class="opts">${S.players.map((p, i) => `<button class="btn ${S.profile.playerId === p.id ? 'sel' : ''}" data-dlg="p${i}">${esc(p.name)}</button>`).join('')}<button class="btn ghost" data-dlg="none">Ninguno</button></div>`, h);
   },
   newmarker: () => markerForm(),
@@ -514,6 +514,23 @@ Object.assign(ACT, {
   delloadout: () => confirmDlg('Eliminar loadout', `Se borra "${esc(curL().name)}".`, 'Eliminar', () => { S.loadouts = S.loadouts.filter((x) => x.id !== viewArg); save(); go('profile'); }, true),
 });
 
+// Mi jugador y Mi perfil comparten una sola lista de marcadoras (S.markers)
+function mergeMyMarkers() {
+  const me = S.profile && S.profile.playerId && S.players.find((p) => p.id === S.profile.playerId);
+  if (!me || !(me.markers || []).length) return 0;
+  const n = me.markers.length;
+  me.markers.forEach((pm) => {
+    if (S.markers.some((m) => m.id === pm.id)) return;
+    S.markers.push({ id: pm.id, brand: pm.name, model: '', nickname: '', serial: '', notes: '', type: pm.type || 'woods', mode: pm.mode || 'semi',
+      created: new Date().toISOString(), days: [], services: [], plan: null });
+  });
+  me.markers = [];
+  if (!S.profile.activeMarker && S.markers.length) S.profile.activeMarker = S.markers[0].id;
+  save();
+  return n;
+}
+document.addEventListener('DOMContentLoaded', () => { if (mergeMyMarkers()) render(); });
+
 function ensurePlan(m) { if (!m.plan) m.plan = { intervals: DEFAULT_INTERVALS(), by: 'manual' }; return m.plan; }
 
 Object.assign(FORMS, {
@@ -534,7 +551,7 @@ Object.assign(FORMS, {
   },
   marker: (f) => {
     const v = (n) => f.elements[n].value.trim().replace(/\s+/g, ' ');
-    if (!v('brand') || !v('model')) return;
+    if (!v('brand')) return;
     let m = findM(f.dataset.id);
     const changedModel = m && (m.brand !== v('brand') || m.model !== v('model'));
     if (!m) { m = { id: uid(), created: new Date().toISOString(), days: [], services: [], plan: null }; S.markers.push(m); if (!S.profile.activeMarker) S.profile.activeMarker = m.id; }
