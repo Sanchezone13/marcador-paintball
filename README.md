@@ -29,4 +29,4 @@ npx serve .
 
 ## Archivos
 - `app.js`: modos, lógica de partida, vistas y almacenamiento.
-- `styles.css`, `index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg` e íconos PNG.
+- `styles.css`, `index.html`, `manifest.webmanifest`, `sw.js` e íconos PNG (logo de Peras Recon).
