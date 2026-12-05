@@ -1,6 +1,6 @@
 {
-  "name": "Marcador Paintball",
-  "short_name": "Paintball",
+  "name": "Peras App",
+  "short_name": "Peras App",
   "description": "Marcador, temporizador, estadísticas y ranking para partidas de paintball",
   "start_url": "./",
   "scope": "./",

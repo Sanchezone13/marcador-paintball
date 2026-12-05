@@ -1,4 +1,4 @@
-# Marcador Paintball
+# Peras App
 
 App web (PWA) para llevar las partidas de un campo de paintball desde un celular: temporizador con bocina, marcador por equipos, estadísticas por jugador, MVP, ranking e historial.
 

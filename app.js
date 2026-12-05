@@ -1,5 +1,5 @@
 'use strict';
-/* Marcador Paintball: partidas, marcador en vivo, estadísticas y ranking de jugadores.
+/* Peras App: partidas, marcador en vivo, estadísticas y ranking de jugadores.
    Todo se guarda en el dispositivo (localStorage). */
 
 const KEY = 'marcador-paintball-v1';
@@ -770,7 +770,7 @@ function viewMore() {
     </div>
   </section>
   <section><button class="btn danger wide" data-act="wipe">Borrar todos los datos</button></section>
-  <p class="muted small" style="text-align:center">Marcador Paintball · ${S.players.length} jugadores · ${S.matches.length} partidas</p>`;
+  <p class="muted small" style="text-align:center">Peras App · ${S.players.length} jugadores · ${S.matches.length} partidas</p>`;
 }
 
 function exportData() {

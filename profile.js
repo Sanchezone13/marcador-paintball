@@ -208,7 +208,7 @@ function claudeSettingsHtml() {
         <li>Entra a <b>console.anthropic.com</b> (puede llevarte a platform.claude.com) y crea tu cuenta o inicia sesión. Es una cuenta aparte de tu plan de Claude.</li>
         <li>En <b>Billing</b>, agrega saldo con tarjeta (es prepago; con 5 dólares alcanza para muchas búsquedas).</li>
         <li>Recomendado: en <b>Limits</b>, pon un límite de gasto mensual bajo.</li>
-        <li>En <b>API Keys</b> toca <b>Create Key</b>, ponle un nombre (p. ej. "Marcador Paintball") y <b>cópiala en ese momento</b>: solo se muestra una vez. Empieza con <code>sk-ant-</code>.</li>
+        <li>En <b>API Keys</b> toca <b>Create Key</b>, ponle un nombre (p. ej. "Peras App") y <b>cópiala en ese momento</b>: solo se muestra una vez. Empieza con <code>sk-ant-</code>.</li>
         <li>Pégala abajo y toca <b>Guardar</b>. La app comprueba que funcione (eso no cuesta).</li>
         <li>Listo: al agregar una marcadora, Claude busca su manual solo. En las que ya tengas, toca <b>⚡ Búsqueda automática</b>.</li>
       </ol>
