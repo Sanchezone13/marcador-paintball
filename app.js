@@ -137,7 +137,7 @@ function render() {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.go === TAB[view]));
   $('nav .dot').classList.toggle('live', !!S.current);
   $('nav .pdot').classList.toggle('live', typeof dueCount === 'function' && dueCount() > 0);
-  const views = { play: S.current ? viewLive : viewSetup, players: viewPlayers, player: viewPlayer, ranking: viewRanking, history: viewHistory, match: viewMatch, more: viewMore, profile: viewProfile, marker: viewMarker, loadout: viewLoadout };
+  const views = { play: S.current ? viewLive : viewSetup, players: viewPlayers, player: viewPlayer, ranking: viewRanking, history: viewHistory, match: viewMatch, more: viewMore, profile: viewProfile, marker: viewMarker, loadout: viewLoadout, welcome: viewWelcome };
   $('#app').innerHTML = (views[view] || viewSetup)();
   if (view === 'play' && S.current) { updateLive(); requestWake(); }
   renderReload();

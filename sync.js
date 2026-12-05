@@ -95,9 +95,15 @@ function cleanMatch(d) {
 }
 
 const cloud = () => S.cloud || (S.cloud = { p: {}, m: {} });
+const myId = () => S.profile && S.profile.playerId;
+// Mi jugador se comparte con mis marcadoras (nombre, tipo y modo); servicios y planes se quedan aquí
+function sharedPlayer(p) {
+  if (p.id !== myId()) return p;
+  return { ...p, markers: (S.markers || []).map((m) => ({ id: m.id, name: markerName(m), type: GTYPES[m.type] ? m.type : 'woods', mode: GMODES[m.mode] ? m.mode : 'semi' })) };
+}
 function pendingChanges() {
   const C = cloud(), g = SY.group.id, up = { players: [], matches: [] };
-  S.players.forEach((p) => { if (!p.local) { const k = hsh(p); if (C.p[p.id] !== k) up.players.push({ row: { id: p.id, group_id: g, data: p, deleted: false }, k }); } });
+  S.players.forEach((p) => { if (!p.local) { const d = sharedPlayer(p), k = hsh(d); if (C.p[p.id] !== k) up.players.push({ row: { id: p.id, group_id: g, data: d, deleted: false }, k }); } });
   const pids = new Set(S.players.map((p) => p.id));
   Object.keys(C.p).forEach((id) => { if (!pids.has(id)) up.players.push({ row: { id, group_id: g, data: {}, deleted: true }, k: null }); });
   S.matches.forEach((m) => { if (m.cloud) { const k = hsh(m); if (C.m[m.id] !== k) up.matches.push({ row: { id: m.id, group_id: g, data: m, deleted: false }, k }); } });
@@ -133,12 +139,13 @@ function mergeRemote(players, matches) {
   players.forEach((r) => {
     if (!ID_RE.test(r.id)) return;
     const i = S.players.findIndex((p) => p.id === r.id), loc = S.players[i];
-    const dirty = loc && r.id in C.p && C.p[r.id] !== hsh(loc);
+    const dirty = loc && r.id in C.p && C.p[r.id] !== hsh(sharedPlayer(loc));
     if (r.deleted) { if (loc && !dirty) { S.players.splice(i, 1); changed = true; } delete C.p[r.id]; return; }
     if (dirty || (!loc && r.id in C.p)) return; // cambio local o borrado local aún sin subir
     const p = cleanPlayer(r.data); if (!p || p.id !== r.id) return;
     C.p[r.id] = hsh(p);
-    if (loc && !p.markers.length && (loc.markers || []).length) p.markers = loc.markers; // conserva sus marcadoras locales
+    if (p.id === myId()) p.markers = []; // las mías viven en Mi perfil
+    else if (loc && !p.markers.length && (loc.markers || []).length) p.markers = loc.markers; // conserva sus marcadoras locales
     if (!loc) { S.players.push(p); changed = true; } else if (hsh(loc) !== hsh(p)) { S.players[i] = p; changed = true; }
   });
   matches.forEach((r) => {
@@ -202,8 +209,13 @@ async function enterGroup(code, create, name) {
   await syncNow({ pullOnly: true });
   // Lo que había solo en este celular: ¿subirlo al grupo?
   const C = cloud();
-  const lp = S.players.filter((p) => !(p.id in C.p)), lm = S.matches.filter((m) => !m.cloud);
-  const done = () => { syncNow(); render(); toast(`☁️ Conectado a ${SY.group.name}`); };
+  S.players.forEach((p) => { if (p.id === myId()) delete p.local; });
+  const lp = S.players.filter((p) => !(p.id in C.p) && p.id !== myId()), lm = S.matches.filter((m) => !m.cloud);
+  const done = () => {
+    syncNow();
+    if (view === 'welcome' && typeof finishOnboarding === 'function') return finishOnboarding(`☁️ Conectado a ${SY.group.name}: ya apareces en Jugadores`);
+    render(); toast(`☁️ Conectado a ${SY.group.name}`);
+  };
   if (!lp.length && !lm.length) return done();
   dialog(`<h3>☁️ Datos de este celular</h3><p>Tienes ${lp.length ? `<b>${lp.length} jugador${lp.length === 1 ? '' : 'es'}</b>` : ''}${lp.length && lm.length ? ' y ' : ''}${lm.length ? `<b>${lm.length} partida${lm.length === 1 ? '' : 's'}</b>` : ''} que no están en el grupo. ¿Los subo para que todos los vean en el ranking?</p>
     <div class="opts"><button class="btn primary" data-dlg="up">☁️ Subir todo</button><button class="btn" data-dlg="no">Dejarlos solo en este celular</button></div>`, {

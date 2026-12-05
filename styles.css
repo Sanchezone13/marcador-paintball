@@ -262,3 +262,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .linkbtn { background: none; border: 0; color: var(--accent-hi); text-decoration: underline; padding: 0 4px; }
 .clock.paused { opacity: .6; }
 div.chip { cursor: default; }
+
+/* Bienvenida */
+.obdots { display: flex; gap: 6px; margin: 4px 0 10px; }
+.obdots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.obdots i.on { background: var(--accent); }

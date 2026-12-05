@@ -422,7 +422,7 @@ Object.assign(ACT, {
     p.markers = p.markers.filter((x) => x.id !== f.dataset.m); save(); closeDialog(); render();
   },
   pickme: () => {
-    if (!S.players.length) return dialog('<h3>¿Quién eres?</h3><p>Primero agrégate como jugador en la pestaña Jugadores.</p><div class="opts"><button class="btn primary" data-dlg="go">Ir a Jugadores</button></div>', { go: () => go('players') });
+    if (!S.players.length) { obStep = 1; return go('welcome'); }
     const h = { none: () => { S.profile.playerId = null; save(); render(); } };
     S.players.forEach((p, i) => { h['p' + i] = () => { S.profile.playerId = p.id; mergeMyMarkers(); save(); render(); }; });
     dialog(`<h3>¿Cuál jugador eres?</h3><div class="opts">${S.players.map((p, i) => `<button class="btn ${S.profile.playerId === p.id ? 'sel' : ''}" data-dlg="p${i}">${esc(p.name)}</button>`).join('')}<button class="btn ghost" data-dlg="none">Ninguno</button></div>`, h);
@@ -531,6 +531,53 @@ function mergeMyMarkers() {
 }
 document.addEventListener('DOMContentLoaded', () => { if (mergeMyMarkers()) render(); });
 
+/* ---------- Bienvenida (primera vez): perfil → marcadoras → grupo ---------- */
+let obStep = 1;
+function startOnboarding() {
+  const me = S.profile.playerId && S.players.some((p) => p.id === S.profile.playerId);
+  obStep = me ? 2 : 1; go('welcome');
+}
+function finishOnboarding(msg) { S.onboarded = true; save(); go('play'); toast(msg || '¡Listo! Ya puedes armar la partida'); }
+function viewWelcome() {
+  const dots = `<div class="obdots">${[1, 2, 3].map((n) => `<i class="${n <= obStep ? 'on' : ''}"></i>`).join('')}</div>`;
+  if (obStep === 1) {
+    return `${dots}<header class="top"><div><small>Paso 1 de 3</small><h1>👋 Crea tu perfil</h1></div></header>
+    <p class="help">Tu perfil es tu jugador: con él se guardan tus estadísticas, tu ranking y tus marcadoras.</p>
+    <section><form class="add" data-form="obname"><input name="name" placeholder="Tu nombre o alias" maxlength="24" autocomplete="off" required><button class="btn primary">Crear</button></form></section>
+    ${S.players.length ? `<section><h2>¿Ya estás en la lista?</h2><div class="opts">${[...S.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<button class="btn" data-act="obpick" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div></section>` : ''}
+    <button class="btn ghost wide" data-act="obskip">Ahora no</button>`;
+  }
+  if (obStep === 2) {
+    const me = S.players.find((p) => p.id === S.profile.playerId);
+    return `${dots}<header class="top"><div><small>Paso 2 de 3 · ${esc(me ? me.name : '')}</small><h1>🔫 Tus marcadoras</h1></div></header>
+    <p class="help">Agrega las marcadoras que usas, con su tipo (Speedball, Magfed, Woodsball) y si es semi o auto. Sirven para balancear los equipos y aparecen al elegirte en la partida.</p>
+    ${S.markers.length ? `<ul class="list">${S.markers.map((m) => `<li><div class="mrow" style="padding:12px 14px"><b>🔫 ${esc(markerName(m))}</b><small>${GTYPES[m.type || 'woods']} · ${GMODES[m.mode || 'semi']}</small></div></li>`).join('')}</ul>` : ''}
+    <button class="btn wide" data-act="newmarker" style="margin:10px 0">+ Agregar marcadora</button>
+    <p class="muted small">Después, en <b>Perfil</b>, Claude puede buscar el manual de cada una y armar su plan de servicio.</p>
+    <button class="btn primary wide" data-act="obnext">${S.markers.length ? 'Siguiente' : 'Saltar por ahora'}</button>`;
+  }
+  return `${dots}<header class="top"><div><small>Paso 3 de 3</small><h1>☁️ Conéctate con tu equipo</h1></div></header>
+    <p class="help">Con el código del grupo apareces en <b>Jugadores</b> de todos, con tus marcadoras, y ves el ranking compartido. Pídeselo a quien creó el grupo.</p>
+    ${typeof inGroup === 'function' && inGroup() ? `<p>✅ Ya estás conectado a <b>${esc(SY.group.name)}</b>.</p><button class="btn primary wide" data-act="obdone">Terminar</button>`
+    : `<section><form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Unirme</button></form></section>
+    <p class="muted small">Sin internet o sin código no pasa nada: la app funciona igual y te conectas después en <b>Más → Grupo en línea</b>.</p>
+    <button class="btn ghost wide" data-act="obdone">Ahora no</button>`}`;
+}
+Object.assign(ACT, {
+  obpick: (d) => { S.profile.playerId = d.id; mergeMyMarkers(); save(); obStep = 2; render(); },
+  obnext: () => { obStep = 3; render(); window.scrollTo(0, 0); },
+  obskip: () => finishOnboarding('Puedes crear tu perfil después en la pestaña Perfil'),
+  obdone: () => finishOnboarding(),
+});
+FORMS.obname = (f) => {
+  const name = f.elements.name.value.trim().replace(/\s+/g, ' ');
+  if (!name) return;
+  const p = S.players.find((x) => x.name.toLowerCase() === name.toLowerCase()) || addPlayer(name);
+  if (!p) return;
+  S.profile.playerId = p.id; mergeMyMarkers(); save(); obStep = 2; render();
+};
+document.addEventListener('DOMContentLoaded', () => { if (!S.onboarded && !S.profile.playerId && !S.current) startOnboarding(); });
+
 function ensurePlan(m) { if (!m.plan) m.plan = { intervals: DEFAULT_INTERVALS(), by: 'manual' }; return m.plan; }
 
 Object.assign(FORMS, {
@@ -558,6 +605,7 @@ Object.assign(FORMS, {
     Object.assign(m, { brand: v('brand'), model: v('model'), nickname: v('nickname'), serial: v('serial'), notes: v('notes'), type: f.elements.type.value, mode: f.elements.mode.value });
     save(); closeDialog();
     const isNew = !f.dataset.id;
+    if (view === 'welcome') { render(); return toast(`🔫 ${markerName(m)} agregada`); } // el plan de servicio se arma después desde Perfil
     go('marker', m.id);
     if (isNew || changedModel) askClaude(m);
   },
