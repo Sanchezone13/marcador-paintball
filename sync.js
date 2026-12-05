@@ -56,6 +56,8 @@ function friendly(e) {
   if (m.includes('codigo_invalido')) return 'Código incorrecto';
   if (m.includes('codigo_corto')) return 'El código debe tener al menos 6 caracteres';
   if (m.includes('grupo_existe')) return 'El grupo ya existe: únete con su código';
+  if (m.includes('no_autorizado')) return 'Solo quien creó el grupo puede cambiar el código';
+  if (/row-level/i.test(m) && SY.kicked) return 'El código del grupo cambió: vuelve a entrar con el nuevo';
   if (/anonymous/i.test(m)) return 'Falta activar "Allow anonymous sign-ins" en Supabase';
   if (/does not exist|schema cache|Could not find/i.test(m)) return 'Falta correr el script SQL en Supabase';
   return m || 'Error de conexión';
@@ -176,6 +178,10 @@ async function syncNow(opts = {}) {
   if (syncBusy) { if (opts.manual) toast('Sincronizando…'); return false; }
   syncBusy = true; let ok = false, changed = false;
   try {
+    const role = await rpc('group_role', {});
+    SY.owner = !!(role && role.owner);
+    if (role && !role.member) { SY.kicked = true; throw new SyncError('El código del grupo cambió: vuelve a entrar con el nuevo', 'kicked'); }
+    SY.kicked = false;
     const [players, matches] = await Promise.all([fetchAll('players'), fetchAll('matches')]);
     changed = mergeRemote(players, matches);
     if (!opts.pullOnly) {
@@ -205,7 +211,7 @@ async function enterGroup(code, create, name) {
   code = String(code || '').trim();
   const g = create ? await rpc('create_group', { p_name: name || 'Peras Recon', p_code: code }) : await rpc('join_group', { p_code: code });
   if (!g || !g.id) throw new SyncError('Respuesta inesperada', 'http');
-  SY.group = { id: g.id, name: str(g.name, 40) }; SY.code = code; SY.error = null; saveSync();
+  SY.group = { id: g.id, name: str(g.name, 40) }; SY.code = code; SY.error = null; SY.kicked = false; SY.owner = !!create; saveSync();
   await syncNow({ pullOnly: true });
   // Lo que había solo en este celular: ¿subirlo al grupo?
   const C = cloud();
@@ -384,7 +390,9 @@ function groupSectionHtml() {
     <p>Conectado a <b>${esc(SY.group.name)}</b></p>
     <p class="muted small">${SY.lastSync ? `Última sincronización: ${ago(SY.lastSync)}` : 'Aún sin sincronizar'}${n ? ` · ${n} cambio${n === 1 ? '' : 's'} por subir` : ''}</p>
     ${SY.error ? `<p class="small" style="color:var(--accent-hi)">⚠️ ${esc(SY.error)}</p>` : ''}
+    ${SY.kicked ? `<form class="add" data-form="groupjoin"><input name="code" placeholder="Código nuevo del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Entrar</button></form>` : ''}
     <div class="actions"><button class="btn" data-act="syncnow">🔄 Sincronizar</button><button class="btn ghost" data-act="leavegroup">Salir del grupo</button></div>
+    ${SY.owner ? '<button class="btn wide" data-act="groupcode" style="margin-top:10px">🔑 Cambiar código del grupo</button>' : ''}
     <p class="help small">Se comparten jugadores, partidas confirmadas y ranking. Tu perfil (marcadoras, tanques, loadouts) se queda en este celular.</p>
   </section>`;
 }
@@ -514,6 +522,11 @@ viewMatch = function () {
 Object.assign(ACT, {
   syncnow: () => syncNow({ manual: true }),
   leavegroup: leaveGroup,
+  groupcode: () => dialog(`<h3>🔑 Cambiar código del grupo</h3><p class="help">Solo tú puedes hacerlo porque creaste el grupo. Comparte el código nuevo solo con tu equipo.</p>
+    <form data-form="groupcode" class="fgrid"><label>Código nuevo<input name="code" minlength="6" maxlength="40" autocomplete="off" autocapitalize="off" required></label>
+    <label class="chkrow"><input type="checkbox" name="kick"> Sacar a todos los demás (tendrán que entrar con el código nuevo)</label>
+    <p class="muted small">Si no los sacas, los celulares conectados siguen dentro y el código nuevo solo aplica para quien se una después. Jugadores, partidas y ranking no se borran.</p>
+    <button class="btn primary">Cambiar código</button></form>`),
   cloudup: (d) => {
     const m = S.matches.find((x) => x.id === d.id); if (!m) return;
     confirmDlg('Confirmar resultado', 'Revisa marcador y estadísticas: al subirla, la partida cuenta en el ranking de todo el grupo.', '☁️ Confirmar y subir', () => {
@@ -556,6 +569,19 @@ Object.assign(ACT, {
   reloadhide: () => { $('#reload').classList.remove('show'); },
 });
 Object.assign(FORMS, {
+  groupcode: async (f) => {
+    const code = f.elements.code.value.trim(), kick = f.elements.kick.checked;
+    if (code.length < 6) return toast('El código debe tener al menos 6 caracteres');
+    const go2 = async () => {
+      try {
+        const r = await rpc('change_group_code', { p_code: code, p_kick: kick });
+        SY.code = code; saveSync(); closeDialog(); render();
+        toast(kick ? `🔑 Código cambiado · ${r.removed} celular${r.removed === 1 ? '' : 'es'} fuera` : '🔑 Código cambiado');
+      } catch (e) { toast(friendly(e)); }
+    };
+    if (kick) return confirmDlg('Sacar a todos', 'Todos los demás celulares tendrán que volver a entrar con el código nuevo. ¿Seguro?', 'Cambiar y sacar a todos', go2, true);
+    go2();
+  },
   groupjoin: (f) => groupSubmit(f, false),
   groupcreate: (f) => groupSubmit(f, true),
   joinmatch: async (f) => {

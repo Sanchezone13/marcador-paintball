@@ -14,6 +14,9 @@ create table if not exists public.groups (
   created_at timestamptz not null default now()
 );
 
+-- Dueño del grupo: quien lo creó (puede cambiar el código)
+alter table public.groups add column if not exists owner_user uuid;
+
 -- Celulares (usuarios anónimos) que entraron con el código
 create table if not exists public.members (
   user_id uuid not null,
@@ -97,8 +100,8 @@ begin
   if auth.uid() is null then raise exception 'sin_sesion'; end if;
   if length(coalesce(trim(p_code), '')) < 6 then raise exception 'codigo_corto'; end if;
   if exists (select 1 from public.groups) then raise exception 'grupo_existe'; end if;
-  insert into public.groups(name, code_hash)
-    values (coalesce(nullif(trim(p_name), ''), 'Peras Recon'), extensions.crypt(trim(p_code), extensions.gen_salt('bf')))
+  insert into public.groups(name, code_hash, owner_user)
+    values (coalesce(nullif(trim(p_name), ''), 'Peras Recon'), extensions.crypt(trim(p_code), extensions.gen_salt('bf')), auth.uid())
     returning id into gid;
   insert into public.members(user_id, group_id) values (auth.uid(), gid);
   return json_build_object('id', gid, 'name', coalesce(nullif(trim(p_name), ''), 'Peras Recon'));
@@ -119,6 +122,40 @@ begin
   insert into public.members(user_id, group_id) values (auth.uid(), gid) on conflict do nothing;
   return json_build_object('id', gid, 'name', gname);
 end $$;
+
+-- Grupos creados antes de existir owner_user: el dueño es el primer celular que entró
+update public.groups g set owner_user = (select m.user_id from public.members m where m.group_id = g.id order by m.created_at limit 1)
+  where g.owner_user is null;
+
+-- ¿Sigo en el grupo? ¿Soy el dueño?
+create or replace function public.group_role() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'member', exists (select 1 from public.members m where m.user_id = auth.uid()),
+    'owner', exists (select 1 from public.groups g join public.members m on m.group_id = g.id where m.user_id = auth.uid() and g.owner_user = auth.uid()));
+$$;
+
+-- Cambiar el código (solo el dueño). Con p_kick = true, todos los demás tienen que volver a entrar con el nuevo.
+create or replace function public.change_group_code(p_code text, p_kick boolean default false) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare gid uuid; n int := 0;
+begin
+  select g.id into gid from public.groups g join public.members m on m.group_id = g.id
+    where m.user_id = auth.uid() and g.owner_user = auth.uid() limit 1;
+  if gid is null then raise exception 'no_autorizado'; end if;
+  if length(coalesce(trim(p_code), '')) < 6 then raise exception 'codigo_corto'; end if;
+  update public.groups set code_hash = extensions.crypt(trim(p_code), extensions.gen_salt('bf')) where id = gid;
+  if p_kick then
+    delete from public.members where group_id = gid and user_id <> auth.uid();
+    get diagnostics n = row_count;
+  end if;
+  return json_build_object('ok', true, 'removed', n);
+end $$;
+
+revoke all on function public.group_role() from public, anon;
+revoke all on function public.change_group_code(text, boolean) from public, anon;
+grant execute on function public.group_role() to authenticated;
+grant execute on function public.change_group_code(text, boolean) to authenticated;
 
 revoke all on function public.create_group(text, text) from public, anon;
 revoke all on function public.join_group(text) from public, anon;
