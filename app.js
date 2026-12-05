@@ -91,9 +91,18 @@ const kd = (s) => (s.outs ? (s.elims / s.outs).toFixed(1) : s.elims ? s.elims.to
 
 /* ---------- Sonido, vibración y pantalla encendida ---------- */
 function ac() {
-  if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
-  if (audio.state === 'suspended') audio.resume();
+  // iPhone: suena aunque el interruptor de silencio esté activado (Safari 16.4+)
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) { /* no soportado */ }
+  if (!audio || audio.state === 'closed') { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  // iOS deja el audio "interrupted" al volver de otra app; hay que reactivarlo en cualquier estado que no sea "running"
+  if (audio.state !== 'running') audio.resume().catch(() => {});
   return audio;
+}
+// Desbloqueo de audio en iOS: un sonido mudo dentro del primer toque
+function unlockAudio() {
+  if (audio && audio.state === 'running') return;
+  const a = ac(); if (!a) return;
+  try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); } catch (e) { /* nada */ }
 }
 function tone(f, d, type = 'square', vol = 0.2, when = 0) {
   if (!S.settings.sound) return;
@@ -112,7 +121,8 @@ async function requestWake() {
 }
 function releaseWake() { if (wakeLock) { wakeLock.release(); wakeLock = null; } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.current) requestWake(); });
-document.addEventListener('pointerdown', () => ac(), { once: true });
+['pointerdown', 'touchend'].forEach((ev) => document.addEventListener(ev, unlockAudio, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audio && audio.state !== 'running') audio.resume().catch(() => {}); });
 
 /* ---------- Diálogos y avisos ---------- */
 function dialog(html, handlers = {}) {
@@ -859,7 +869,11 @@ const ACT = {
     S.matches = S.matches.filter((m) => m.id !== d.id); save(); go('history');
   }, true),
   setting: (d) => { S.settings[d.k] = !S.settings[d.k]; save(); render(); },
-  testsound: () => { ac(); horn(); },
+  testsound: () => {
+    if (!S.settings.sound) return toast('🔇 Los sonidos están apagados: activa "Sonidos" arriba');
+    unlockAudio(); horn();
+    toast('📣 ¿No se oye? Sube el volumen del celular');
+  },
   reload: reloadDialog,
   reloadadd: () => { S.reload.end += 60000; S.reload.dur += 60000; if (S.reload.end - Date.now() > 60000) S.reload.warned = false; save(); updateReload(); toast('+1 minuto de recarga'); },
   reloadskip: () => { horn(); stopReload('¡A jugar!'); },
