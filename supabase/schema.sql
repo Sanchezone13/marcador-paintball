@@ -1,0 +1,180 @@
+-- ============================================================
+-- Marcador Paintball · base de datos compartida (Peras Recon)
+-- Pega todo este archivo en Supabase → SQL Editor → New query → Run.
+-- Se puede correr más de una vez sin romper nada.
+-- ============================================================
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- Grupo (equipo) con código de acceso. El código se guarda cifrado.
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  code_hash text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Celulares (usuarios anónimos) que entraron con el código
+create table if not exists public.members (
+  user_id uuid not null,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, group_id)
+);
+
+-- Jugadores y partidas confirmadas (el contenido va en "data", igual que en la app)
+create table if not exists public.players (
+  id text primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  data jsonb not null default '{}'::jsonb,
+  deleted boolean not null default false,
+  updated_at timestamptz not null default now(),
+  updated_by uuid default auth.uid()
+);
+create table if not exists public.matches (
+  id text primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  data jsonb not null default '{}'::jsonb,
+  deleted boolean not null default false,
+  updated_at timestamptz not null default now(),
+  updated_by uuid default auth.uid()
+);
+create index if not exists players_group_idx on public.players(group_id);
+create index if not exists matches_group_idx on public.matches(group_id);
+
+-- Partida en vivo: el admin la publica con un código para que otros se unan
+create table if not exists public.live_matches (
+  code text primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  admin_user uuid not null default auth.uid(),
+  state jsonb not null default '{}'::jsonb,
+  status text not null default 'live' check (status in ('live', 'done')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Reportes de los jugadores ("eliminé a…", "me eliminaron"); el admin los confirma
+create table if not exists public.reports (
+  id uuid primary key default gen_random_uuid(),
+  code text not null references public.live_matches(code) on delete cascade,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  kind text not null check (kind in ('elim', 'out')),
+  round int not null default 1,
+  shooter text,
+  victim text,
+  reporter_player text,
+  reporter_user uuid not null default auth.uid(),
+  status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected')),
+  created_at timestamptz not null default now()
+);
+create index if not exists reports_code_idx on public.reports(code);
+
+-- updated_at automático
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists players_touch on public.players;
+create trigger players_touch before update on public.players for each row execute function public.touch_updated_at();
+drop trigger if exists matches_touch on public.matches;
+create trigger matches_touch before update on public.matches for each row execute function public.touch_updated_at();
+drop trigger if exists live_touch on public.live_matches;
+create trigger live_touch before update on public.live_matches for each row execute function public.touch_updated_at();
+
+-- ¿El celular actual es miembro del grupo?
+create or replace function public.is_member(g uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.members m where m.group_id = g and m.user_id = auth.uid());
+$$;
+
+-- Crear el grupo (solo se puede una vez: la primera persona que configura la app)
+create or replace function public.create_group(p_name text, p_code text) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare gid uuid;
+begin
+  if auth.uid() is null then raise exception 'sin_sesion'; end if;
+  if length(coalesce(trim(p_code), '')) < 6 then raise exception 'codigo_corto'; end if;
+  if exists (select 1 from public.groups) then raise exception 'grupo_existe'; end if;
+  insert into public.groups(name, code_hash)
+    values (coalesce(nullif(trim(p_name), ''), 'Peras Recon'), extensions.crypt(trim(p_code), extensions.gen_salt('bf')))
+    returning id into gid;
+  insert into public.members(user_id, group_id) values (auth.uid(), gid);
+  return json_build_object('id', gid, 'name', coalesce(nullif(trim(p_name), ''), 'Peras Recon'));
+end $$;
+
+-- Unirse con el código del grupo
+create or replace function public.join_group(p_code text) returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare gid uuid; gname text;
+begin
+  if auth.uid() is null then raise exception 'sin_sesion'; end if;
+  select g.id, g.name into gid, gname from public.groups g
+    where g.code_hash = extensions.crypt(trim(coalesce(p_code, '')), g.code_hash) limit 1;
+  if gid is null then
+    perform pg_sleep(1); -- frena a quien intente adivinar códigos
+    raise exception 'codigo_invalido';
+  end if;
+  insert into public.members(user_id, group_id) values (auth.uid(), gid) on conflict do nothing;
+  return json_build_object('id', gid, 'name', gname);
+end $$;
+
+revoke all on function public.create_group(text, text) from public, anon;
+revoke all on function public.join_group(text) from public, anon;
+revoke all on function public.is_member(uuid) from public, anon;
+grant execute on function public.create_group(text, text) to authenticated;
+grant execute on function public.join_group(text) to authenticated;
+grant execute on function public.is_member(uuid) to authenticated;
+
+-- ---------- Reglas de seguridad (RLS) ----------
+alter table public.groups enable row level security;
+alter table public.members enable row level security;
+alter table public.players enable row level security;
+alter table public.matches enable row level security;
+alter table public.live_matches enable row level security;
+alter table public.reports enable row level security;
+
+revoke select on public.groups from authenticated;
+grant select (id, name, created_at) on public.groups to authenticated;
+grant select on public.members to authenticated;
+grant select, insert, update on public.players, public.matches, public.live_matches, public.reports to authenticated;
+
+drop policy if exists groups_read on public.groups;
+create policy groups_read on public.groups for select to authenticated using (public.is_member(id));
+
+drop policy if exists members_read on public.members;
+create policy members_read on public.members for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists players_read on public.players;
+create policy players_read on public.players for select to authenticated using (public.is_member(group_id));
+drop policy if exists players_insert on public.players;
+create policy players_insert on public.players for insert to authenticated with check (public.is_member(group_id));
+drop policy if exists players_update on public.players;
+create policy players_update on public.players for update to authenticated using (public.is_member(group_id)) with check (public.is_member(group_id));
+
+drop policy if exists matches_read on public.matches;
+create policy matches_read on public.matches for select to authenticated using (public.is_member(group_id));
+drop policy if exists matches_insert on public.matches;
+create policy matches_insert on public.matches for insert to authenticated with check (public.is_member(group_id));
+drop policy if exists matches_update on public.matches;
+create policy matches_update on public.matches for update to authenticated using (public.is_member(group_id)) with check (public.is_member(group_id));
+
+drop policy if exists live_read on public.live_matches;
+create policy live_read on public.live_matches for select to authenticated using (public.is_member(group_id));
+drop policy if exists live_insert on public.live_matches;
+create policy live_insert on public.live_matches for insert to authenticated with check (public.is_member(group_id) and admin_user = auth.uid());
+drop policy if exists live_update on public.live_matches;
+create policy live_update on public.live_matches for update to authenticated using (admin_user = auth.uid()) with check (admin_user = auth.uid());
+
+drop policy if exists reports_read on public.reports;
+create policy reports_read on public.reports for select to authenticated using (public.is_member(group_id));
+drop policy if exists reports_insert on public.reports;
+create policy reports_insert on public.reports for insert to authenticated with check (
+  public.is_member(group_id) and reporter_user = auth.uid()
+  and exists (select 1 from public.live_matches lm where lm.code = reports.code and lm.group_id = reports.group_id and lm.status = 'live')
+);
+drop policy if exists reports_update on public.reports;
+create policy reports_update on public.reports for update to authenticated using (
+  exists (select 1 from public.live_matches lm where lm.code = reports.code and lm.admin_user = auth.uid())
+);

@@ -250,3 +250,15 @@ textarea { font: inherit; font-size: .85rem; color: var(--text); background: var
 /* iPhone hace zoom al tocar campos con letra menor a 16px: todos los campos a 16px */
 input, select, textarea { font-size: 16px !important; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* Grupo en línea y partida con código */
+.livebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 14px; }
+.livebar .code { font-size: 1.9rem; font-weight: 800; letter-spacing: .18em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.livebar .ok, small.ok { color: #22c55e; }
+.inbox { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.inbox li { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.ynbtns { display: flex; gap: 6px; flex-shrink: 0; }
+.ynbtns .btn { min-width: 44px; }
+.linkbtn { background: none; border: 0; color: var(--accent-hi); text-decoration: underline; padding: 0 4px; }
+.clock.paused { opacity: .6; }
+div.chip { cursor: default; }
