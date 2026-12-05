@@ -1,6 +1,7 @@
 'use strict';
 /* Catálogo de marcas y modelos de marcadoras.
-   t = tipo para balancear (speed, mag, woods) · e = electrónica (puede ramp/auto donde el campo lo permita); sin e = mecánica (semi) */
+   t = tipo para balancear (speed, mag, woods) · e = electrónica; sin e = mecánica (semi de fábrica).
+   El modo semi/auto nunca se fuerza: muchas marcadoras se modifican (p. ej. válvula automática en la EMF100). */
 const MARKER_CATALOG = {
   'Planet Eclipse': [
     { m: 'CS3 Pro', t: 'speed', e: 1 }, { m: 'CS3', t: 'speed', e: 1 }, { m: 'CS2 Pro', t: 'speed', e: 1 }, { m: 'CS2', t: 'speed', e: 1 },
@@ -55,7 +56,7 @@ function modelOptions(brand, sel) {
 }
 function catHint(brand, model) {
   const x = catModel(brand, model); if (!x) return '';
-  return `${GTYPES[x.t]} · ${x.e ? 'electrónica: puede disparar en ramping/auto donde el campo lo permita' : 'mecánica: dispara en semi'}`;
+  return `${GTYPES[x.t]} · ${x.e ? 'electrónica: puede disparar en ramping/auto donde el campo lo permita' : 'mecánica: de fábrica es semi (con modificaciones puede ser auto)'} · elige el modo abajo`;
 }
 document.addEventListener('change', (e) => {
   const el = e.target, f = el.closest('form'); if (!f) return;
@@ -73,8 +74,7 @@ document.addEventListener('change', (e) => {
     mi.value = other ? '' : el.value; show(mi, other);
     const x = !other && catModel(brand, el.value);
     if (x) {
-      if (f.elements.type) f.elements.type.value = x.t;
-      if (f.elements.mode && !x.e) f.elements.mode.value = 'semi';
+      if (f.elements.type) f.elements.type.value = x.t; // el modo (semi/auto) lo eliges tú: muchas se modifican
     }
     f.querySelector('.cathint').textContent = x ? catHint(brand, el.value) : '';
     if (other) mi.focus();
