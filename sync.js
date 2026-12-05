@@ -56,7 +56,8 @@ function friendly(e) {
   if (m.includes('codigo_invalido')) return 'Código incorrecto';
   if (m.includes('codigo_corto')) return 'El código debe tener al menos 6 caracteres';
   if (m.includes('grupo_existe')) return 'El grupo ya existe: únete con su código';
-  if (m.includes('no_autorizado')) return 'Solo quien creó el grupo puede cambiar el código';
+  if (m.includes('no_autorizado')) return 'Solo quien creó el grupo puede hacer ese cambio';
+  if (m.includes('potencia_invalida')) return 'Potencia inválida: usa valores de 0 a 10';
   if (/row-level/i.test(m) && SY.kicked) return 'Ya no estás en el grupo (cambió el código o se borró): vuelve a entrar';
   if (/anonymous/i.test(m)) return 'Falta activar "Allow anonymous sign-ins" en Supabase';
   if (/does not exist|schema cache|Could not find/i.test(m)) return 'Falta correr el script SQL en Supabase';
@@ -86,7 +87,8 @@ function cleanMatch(d) {
   const stats = {}, gear = {}, cfg = {};
   Object.entries(d.stats || {}).forEach(([k, v]) => { if (ID_RE.test(k) && v) stats[k] = { elims: num(v.elims), outs: num(v.outs), flags: num(v.flags) }; });
   Object.entries(d.gear || {}).forEach(([k, v]) => { if (ID_RE.test(k) && v) { const g = gearOk(v); gear[k] = { type: g.type, mode: g.mode, name: str(v.name, 80) }; } });
-  ['minutes', 'rounds', 'target'].forEach((k) => { if (d.cfg && d.cfg[k] != null) cfg[k] = Math.max(1, Math.min(120, Math.round(num(d.cfg[k], 1)))); });
+  // minutes y rounds en 0 = sin límite
+  ['minutes', 'rounds', 'target'].forEach((k) => { if (d.cfg && d.cfg[k] != null) cfg[k] = Math.max(k === 'target' ? 1 : 0, Math.min(120, Math.round(num(d.cfg[k], 1)))); });
   return {
     id: d.id, date: num(d.date, Date.now()), mode: d.mode, cfg, teams,
     winner: Number.isInteger(d.winner) && d.winner >= -1 && d.winner < teams.length ? d.winner : -1,
@@ -177,12 +179,26 @@ function softRender() { if (!typing() && !dialogOpen()) render(); }
 async function syncNow(opts = {}) {
   if (!inGroup()) return false;
   if (syncBusy) { if (opts.manual) toast('Sincronizando…'); return false; }
-  syncBusy = true; let ok = false, changed = false;
+  syncBusy = true; let ok = false, changed = false, fireErr = null;
   try {
     const role = await rpc('group_role', {});
     SY.owner = !!(role && role.owner);
     if (role && !role.member) { SY.kicked = true; throw new SyncError('Ya no estás en el grupo (cambió el código o se borró): vuelve a entrar', 'kicked'); }
     SY.kicked = false;
+    // Potencia de fuego del grupo: el dueño sube sus cambios; los demás usan la del grupo
+    if (!SY.owner) SY.firePending = false;
+    if (SY.owner && !SY.firePending && role && role.fire == null && S.settings.fire) { SY.fire = S.settings.fire; SY.firePending = true; }
+    if (SY.owner && SY.firePending && SY.fire) {
+      try { const r = await rpc('set_group_fire', { p_fire: SY.fire }); SY.fire = (r && r.fire) || SY.fire; SY.firePending = false; changed = true; }
+      catch (e) {
+        if (e && e.code === 'offline') throw e;
+        if (/potencia_invalida|no_autorizado/.test((e && e.message) || '')) SY.firePending = false;
+        fireErr = 'Potencia de fuego: ' + friendly(e); // no detiene la sincronización de jugadores y partidas
+      }
+    } else if (role && 'fire' in role) {
+      const f = validFire(role.fire);
+      if (JSON.stringify(f) !== JSON.stringify(SY.fire || null)) { SY.fire = f; changed = true; }
+    }
     const [players, matches] = await Promise.all([fetchAll('players'), fetchAll('matches')]);
     changed = mergeRemote(players, matches);
     if (!opts.pullOnly) {
@@ -194,8 +210,8 @@ async function syncNow(opts = {}) {
       up.matches.forEach(({ row, k }) => { if (k) C.m[row.id] = k; else delete C.m[row.id]; });
     }
     await flushLiveQ();
-    SY.lastSync = Date.now(); SY.error = null; ok = true;
-    if (opts.manual) toast(changed ? '☁️ Datos actualizados' : '☁️ Todo al día');
+    SY.lastSync = Date.now(); SY.error = fireErr; ok = true;
+    if (opts.manual) toast(fireErr || (changed ? '☁️ Datos actualizados' : '☁️ Todo al día'));
   } catch (e) {
     SY.error = friendly(e);
     if (opts.manual) toast(SY.error);
@@ -204,6 +220,25 @@ async function syncNow(opts = {}) {
     if (changed || view === 'more' || view === 'match') softRender();
   }
   return ok;
+}
+/* ---------- Potencia de fuego del grupo (solo el dueño la cambia) ---------- */
+function validFire(f) {
+  if (!f || typeof f !== 'object') return null;
+  const out = {};
+  for (const t of Object.keys(FIRE_DEFAULT)) {
+    out[t] = {};
+    for (const md of ['semi', 'auto']) { const v = f[t] && f[t][md]; if (typeof v !== 'number' || !(v >= 0 && v <= 10)) return null; out[t][md] = v; }
+  }
+  return out;
+}
+// En grupo todos usan la del grupo (o la de fábrica si el dueño no la ha definido); fuera del grupo, la del celular
+function groupFire() { return inGroup() ? (SY.fire || FIRE_DEFAULT) : null; }
+function fireLocked() { return inGroup() && !SY.owner; }
+function setGroupFire(t) {
+  if (!inGroup()) return false;
+  if (!SY.owner) { toast('Solo el dueño del grupo puede cambiar la potencia'); return true; }
+  SY.fire = t; SY.firePending = true; saveSync(); scheduleSync(1500);
+  return true;
 }
 function scheduleSync(ms = 4000) { if (inGroup() && !syncTimer) syncTimer = setTimeout(() => { syncTimer = null; syncNow(); }, ms); }
 
@@ -428,7 +463,8 @@ function viewJoined() {
   const teams = st.teams.slice(0, 4).map((t) => ({ name: str(t.name, 30), color: COLOR_RE.test(t.color) ? t.color : '#94a3b8', players: ids(t.players) }));
   const nm = (id) => str((st.names || {})[id], 24) || pname(id);
   const out = st.out || {}, my = J.me ? teams.findIndex((t) => t.players.includes(J.me)) : -1;
-  const sub = kind === 'rounds' ? `Ronda ${num(st.round, 1)} de ${num(st.cfg && st.cfg.rounds, 1)}` : kind === 'points' ? `Meta: ${num(st.cfg && st.cfg.target, 1)} capturas` : 'Control de zona';
+  const nr = num(st.cfg && st.cfg.rounds, 0);
+  const sub = kind === 'rounds' ? `Ronda ${num(st.round, 1)}${nr > 0 ? ` de ${nr}` : ''}` : kind === 'points' ? `Meta: ${num(st.cfg && st.cfg.target, 1)} capturas` : 'Control de zona';
   const score = (i) => (kind === 'zone' ? clockUp(num((st.zone || [])[i]) * 1000) : num((st.score || [])[i]));
   const stIcon = { pending: '🕐 Por confirmar', confirmed: '✅ Confirmado', rejected: '❌ Rechazado' };
   const repTxt = (r) => (r.kind === 'elim' ? `🎯 Eliminé a ${esc(nm(r.v))}` : `💀 Me eliminó ${r.s ? esc(nm(r.s)) : 'alguien'}`);
@@ -448,7 +484,7 @@ function updateJoinClock() {
   const el = document.getElementById('jclock'), J = S.joined; if (!el || !J || !J.last) return;
   const t = (J.last.state || {}).timer; if (!t) return;
   const el2 = num(t.elapsed) + (t.running ? Date.now() - num(t.at, Date.now()) : 0);
-  el.textContent = clock(num(t.dur) - el2);
+  el.textContent = num(t.dur) > 0 ? clock(num(t.dur) - el2) : clockUp(el2); // sin límite: cuenta hacia arriba
   el.classList.toggle('paused', !t.running);
 }
 function joinReport(kind, s, v) {

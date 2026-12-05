@@ -127,13 +127,40 @@ end $$;
 update public.groups g set owner_user = (select m.user_id from public.members m where m.group_id = g.id order by m.created_at limit 1)
   where g.owner_user is null;
 
--- ¿Sigo en el grupo? ¿Soy el dueño?
+-- Potencia de fuego por tipo y modo (para el sorteo): la define solo el dueño, todos la usan
+alter table public.groups add column if not exists fire jsonb;
+
+-- ¿Sigo en el grupo? ¿Soy el dueño? ¿Qué potencia de fuego usa el grupo?
 create or replace function public.group_role() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object(
     'member', exists (select 1 from public.members m where m.user_id = auth.uid()),
-    'owner', exists (select 1 from public.groups g join public.members m on m.group_id = g.id where m.user_id = auth.uid() and g.owner_user = auth.uid()));
+    'owner', exists (select 1 from public.groups g join public.members m on m.group_id = g.id where m.user_id = auth.uid() and g.owner_user = auth.uid()),
+    'fire', (select g.fire from public.groups g join public.members m on m.group_id = g.id where m.user_id = auth.uid() limit 1));
 $$;
+
+-- Cambiar la potencia de fuego (solo el dueño). Valores de 0 a 10 para cada tipo y modo.
+create or replace function public.set_group_fire(p_fire jsonb) returns json
+language plpgsql security definer set search_path = public as $$
+declare gid uuid; t text; md text; v numeric; clean jsonb := '{}'::jsonb;
+begin
+  select g.id into gid from public.groups g join public.members m on m.group_id = g.id
+    where m.user_id = auth.uid() and g.owner_user = auth.uid() limit 1;
+  if gid is null then raise exception 'no_autorizado'; end if;
+  foreach t in array array['mag', 'woods', 'speed'] loop
+    clean := clean || jsonb_build_object(t, '{}'::jsonb);
+    foreach md in array array['semi', 'auto'] loop
+      if coalesce(jsonb_typeof(p_fire -> t -> md), '') <> 'number' then raise exception 'potencia_invalida'; end if;
+      v := (p_fire -> t ->> md)::numeric;
+      if v < 0 or v > 10 then raise exception 'potencia_invalida'; end if;
+      clean := jsonb_set(clean, array[t, md], to_jsonb(v));
+    end loop;
+  end loop;
+  update public.groups set fire = clean where id = gid;
+  return json_build_object('ok', true, 'fire', clean);
+end $$;
+revoke all on function public.set_group_fire(jsonb) from public, anon;
+grant execute on function public.set_group_fire(jsonb) to authenticated;
 
 -- Cambiar el código (solo el dueño). Con p_kick = true, todos los demás tienen que volver a entrar con el nuevo.
 create or replace function public.change_group_code(p_code text, p_kick boolean default false) returns json

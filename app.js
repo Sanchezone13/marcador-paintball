@@ -27,12 +27,6 @@ const MODES = {
   },
 };
 
-const COLORS = [
-  { name: 'Rojo', hex: '#ef4444' }, { name: 'Azul', hex: '#3b82f6' }, { name: 'Verde', hex: '#22c55e' },
-  { name: 'Amarillo', hex: '#eab308' }, { name: 'Naranja', hex: '#f97316' }, { name: 'Morado', hex: '#a855f7' },
-  { name: 'Rosa', hex: '#ec4899' }, { name: 'Gris', hex: '#94a3b8' },
-];
-
 // Puntos de ranking
 const POINTS = { play: 1, win: 3, draw: 1, elim: 1, flag: 3, mvp: 2 };
 
@@ -161,7 +155,8 @@ const GTYPES = { speed: 'Speedball', mag: 'Magfed', woods: 'Woodsball' };
 const GMODES = { semi: 'Semi', auto: 'Auto' };
 // Potencia de fuego por tipo y modo (editable en Más)
 const FIRE_DEFAULT = { mag: { semi: 1, auto: 2 }, woods: { semi: 1.5, auto: 2.5 }, speed: { semi: 2, auto: 3 } };
-const fireTable = () => S.settings.fire || FIRE_DEFAULT;
+// En un grupo en línea manda la del grupo (solo el dueño la cambia: ver sync.js)
+const fireTable = () => (typeof groupFire === 'function' && groupFire()) || S.settings.fire || FIRE_DEFAULT;
 const firepower = (g) => { const v = (fireTable()[g.type] || {})[g.mode]; return Number.isFinite(+v) ? +v : 1.5; };
 const findP = (id) => S.players.find((p) => p.id === id);
 
@@ -186,7 +181,9 @@ function newSetup(from) {
   Object.entries(last.assign || {}).forEach(([id, t]) => { if (findP(id)) assign[id] = t; });
   Object.entries(last.present || {}).forEach(([id, v]) => { if (findP(id)) present[id] = { ...v }; });
   Object.keys(assign).forEach((id) => { if (!present[id]) present[id] = { on: true, ...lastGear(id) }; });
-  const teams = last.teams && last.teams.length >= 2 ? last.teams.slice(0, 4).map((t) => ({ name: t.name, color: t.color })) : TEAM_DEFAULTS.slice(0, 2).map(([name, color]) => ({ name, color }));
+  // El color es fijo por posición (1 Rojo, 2 Azul, 3 Verde, 4 Amarillo); solo el nombre se edita
+  const teams = (last.teams && last.teams.length >= 2 ? last.teams.slice(0, 4) : TEAM_DEFAULTS.slice(0, 2).map(([name]) => ({ name })))
+    .map((t, i) => ({ name: t.name, color: TEAM_DEFAULTS[i][1] }));
   Object.keys(assign).forEach((id) => { if (assign[id] >= teams.length) delete assign[id]; });
   return { mode: teams.length > 2 && mode === 'vip' ? 'elim' : mode, cfg: { ...MODES[mode].defaults, ...(last.mode === mode ? last.cfg : {}) }, teams, assign, present };
 }
@@ -215,8 +212,8 @@ function viewSetup() {
     <div class="modes">${Object.entries(MODES).map(([k, md]) => `<button class="mode ${k === setup.mode ? 'on' : ''}" data-act="mode" data-k="${k}" ${k === 'vip' && K > 2 ? 'disabled title="Solo con 2 equipos"' : ''}><span>${md.icon}</span><b>${md.name}</b>${k === 'vip' && K > 2 ? '<small class="muted">Solo con 2 equipos</small>' : ''}</button>`).join('')}</div>
     <p class="muted small">${m.desc}</p>
     <div class="cfg">
-      <label>Minutos${m.kind === 'rounds' ? ' por ronda' : ''}<input type="number" inputmode="numeric" min="1" max="120" data-cfg="minutes" value="${setup.cfg.minutes}"></label>
-      ${m.kind === 'rounds' ? `<label>Rondas<input type="number" inputmode="numeric" min="1" max="15" data-cfg="rounds" value="${setup.cfg.rounds}"></label>` : ''}
+      <label>Tiempo${m.kind === 'rounds' ? ' por ronda' : ''}${cfgSelect('minutes', MINUTE_OPTS, (n) => `${n} min`)}</label>
+      ${m.kind === 'rounds' ? `<label>Rondas${cfgSelect('rounds', ROUND_OPTS, (n) => String(n))}</label>` : ''}
       ${m.kind === 'points' ? `<label>Capturas para ganar<input type="number" inputmode="numeric" min="1" max="20" data-cfg="target" value="${setup.cfg.target}"></label>` : ''}
     </div>
   </section>
@@ -224,7 +221,6 @@ function viewSetup() {
     <div class="teams-setup">${setup.teams.map((t, i) => `
       <div class="team-card" style="--c:${t.color}">
         <input class="tname" data-tname="${i}" value="${esc(t.name)}" maxlength="20" aria-label="Nombre del equipo ${i + 1}">
-        <div class="swatches">${COLORS.map((c) => `<button class="sw ${c.hex === t.color ? 'on' : ''}" style="background:${c.hex}" data-act="color" data-i="${i}" data-c="${c.hex}" aria-label="${c.name}"></button>`).join('')}</div>
       </div>`).join('')}</div>
   </section>
   <section>
@@ -262,10 +258,7 @@ function setGear(id, patch) {
 function setTeamCount(n) {
   const cur = setup.teams.length;
   if (n > cur) {
-    for (let i = cur; i < n; i++) {
-      const used = setup.teams.map((t) => t.color), d = TEAM_DEFAULTS.find(([, c]) => !used.includes(c)) || TEAM_DEFAULTS[i];
-      setup.teams.push({ name: d[0], color: d[1] });
-    }
+    for (let i = cur; i < n; i++) setup.teams.push({ name: TEAM_DEFAULTS[i][0], color: TEAM_DEFAULTS[i][1] });
   } else {
     setup.teams = setup.teams.slice(0, n);
     Object.keys(setup.assign).forEach((id) => { if (setup.assign[id] >= n) delete setup.assign[id]; });
@@ -314,10 +307,20 @@ function balanceTeams() {
   toast(hasData ? 'Equipos sorteados: ranking, automáticas y tipos parejos' : 'Equipos sorteados: automáticas y tipos parejos');
 }
 
+// Tiempo y rondas: 0 = sin límite (la ronda o la partida termina cuando se toca el botón)
+const MINUTE_OPTS = [0, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60];
+const ROUND_OPTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15];
+function cfgSelect(k, opts, label) {
+  const cur = +setup.cfg[k] || 0, list = opts.includes(cur) ? opts : [...opts, cur].sort((a, b) => a - b);
+  return `<select data-cfg="${k}">${list.map((n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n ? label(n) : 'Sin límite'}</option>`).join('')}</select>`;
+}
+const roundLabel = (c) => (c.cfg.rounds ? `Ronda ${c.round} de ${c.cfg.rounds}` : `Ronda ${c.round}`);
+const noLimit = (t) => !(t.dur > 0);
+
 function startMatch() {
   const md = MODES[setup.mode];
-  const cfg = { minutes: clamp(setup.cfg.minutes, 1, 120, md.defaults.minutes) };
-  if (md.kind === 'rounds') cfg.rounds = clamp(setup.cfg.rounds, 1, 15, md.defaults.rounds);
+  const cfg = { minutes: clamp(setup.cfg.minutes, 0, 120, md.defaults.minutes) };
+  if (md.kind === 'rounds') cfg.rounds = clamp(setup.cfg.rounds, 0, 15, md.defaults.rounds);
   if (md.kind === 'points') cfg.target = clamp(setup.cfg.target, 1, 20, md.defaults.target);
   const teams = setup.teams.map((t, i) => ({ name: t.name.trim() || `Equipo ${i + 1}`, color: t.color, players: teamOf(i) }));
   teams.forEach((t, i) => { if (teams.slice(0, i).some((o) => o.name === t.name)) t.name += ` ${i + 1}`; });
@@ -339,17 +342,17 @@ const escortTeam = (c) => (c.round - 1) % 2;
 
 function viewLive() {
   const c = S.current, md = MODES[c.mode];
-  const sub = md.kind === 'rounds' ? `Ronda ${c.round} de ${c.cfg.rounds}` : md.kind === 'points' ? `Meta: ${c.cfg.target} capturas` : 'Control de zona';
-  const esc0 = escortTeam(c);
+  const sub = md.kind === 'rounds' ? roundLabel(c) : md.kind === 'points' ? `Meta: ${c.cfg.target} capturas` : 'Control de zona';
+  const esc0 = escortTeam(c), free = noLimit(c.timer);
   return `
   <header class="top"><div><small>${md.icon} ${md.name}</small><h1>${sub}</h1></div>
     <div class="hbtns"><button class="icon" data-act="undo" ${undoStack.length ? '' : 'disabled'} aria-label="Deshacer">↶</button></div></header>
   ${c.mode === 'vip' ? `<p class="vip-role">👑 Escolta al VIP: <b style="color:${c.teams[esc0].color}">${esc(c.teams[esc0].name)}</b> · Defiende: <b style="color:${c.teams[1 - esc0].color}">${esc(c.teams[1 - esc0].name)}</b></p>` : ''}
   <section class="timer-box">
     <div id="clock" class="clock">0:00</div>
-    <div class="bar"><i id="bar"></i></div>
+    ${free ? `<p class="muted small">⏱ Sin límite de tiempo: ${md.kind === 'rounds' ? 'la ronda termina al tocar «Gana ronda» o «Ronda empatada»' : 'la partida termina al tocar «Terminar partida»'}</p>` : '<div class="bar"><i id="bar"></i></div>'}
     <div class="tctrl">
-      <button class="btn" data-act="addmin" aria-label="Agregar un minuto">+1 min</button>
+      ${free ? '' : '<button class="btn" data-act="addmin" aria-label="Agregar un minuto">+1 min</button>'}
       <button id="playbtn" class="btn big primary" data-act="toggle">▶ Iniciar</button>
       <button class="btn" data-act="resettimer" aria-label="Reiniciar reloj">↺</button>
     </div>
@@ -385,10 +388,11 @@ function chip(c, pid, i) {
 function updateLive() {
   const c = S.current; if (!c || view !== 'play') return;
   const t = c.timer, now = Date.now(), el = $('#clock'); if (!el) return;
-  const rem = t.dur - t.elapsed;
+  const rem = t.dur - t.elapsed, free = noLimit(t);
   if (t.pre) { el.textContent = Math.max(1, Math.ceil((t.pre - now) / 1000)); el.className = 'clock pre'; }
+  else if (free) { el.textContent = clockUp(t.elapsed); el.className = 'clock'; } // sin límite: cuenta hacia arriba
   else { el.textContent = clock(rem); el.className = 'clock' + (rem <= 0 ? ' end' : rem <= 60000 && t.elapsed > 0 ? ' warn' : ''); }
-  $('#bar').style.width = Math.min(100, (t.elapsed / t.dur) * 100) + '%';
+  const bar = $('#bar'); if (bar) bar.style.width = Math.min(100, (t.elapsed / t.dur) * 100) + '%';
   $('#playbtn').textContent = t.pre ? '✕ Cancelar' : t.running ? '⏸ Pausar' : t.elapsed > 0 ? '▶ Reanudar' : '▶ Iniciar';
   if (MODES[c.mode].kind === 'zone') c.teams.forEach((_, i) => { const z = $('#zone' + i); if (z) z.textContent = clockUp(c.zone.acc[i]); });
 }
@@ -409,6 +413,7 @@ function tick() {
     const dt = now - (t.last || now); t.last = now;
     t.elapsed += dt;
     if (MODES[c.mode].kind === 'zone' && c.zone.holder !== null) c.zone.acc[c.zone.holder] += dt;
+    if (noLimit(t)) { if (now - lastSave > 3000) save(); updateLive(); return; }
     const rem = t.dur - t.elapsed, sec = Math.ceil(rem / 1000);
     if (!t.warned && rem <= 60000 && t.dur > 60000) { t.warned = true; warnBeep(); toast('⏱ Queda 1 minuto'); }
     if (rem > 0 && sec <= 10 && sec !== t.lastBeep) { t.lastBeep = sec; beep(); }
@@ -437,7 +442,7 @@ function toggleTimer() {
   if (t.pre) { t.pre = null; }
   else if (t.running) { tick(); t.running = false; ev(c, 'Pausa'); }
   else {
-    if (t.elapsed >= t.dur) { toast('Se acabó el tiempo: agrega tiempo con +1 min'); return; }
+    if (!noLimit(t) && t.elapsed >= t.dur) { toast('Se acabó el tiempo: agrega tiempo con +1 min'); return; }
     ac(); t.pre = Date.now() + 3000; t.lastBeep = null; requestWake();
   }
   save(); render();
@@ -471,6 +476,7 @@ function scoreLine(c) {
 }
 function addMinute() {
   const t = S.current.timer;
+  if (noLimit(t)) return;
   t.dur += 60000; t.done = false;
   if (t.dur - t.elapsed > 60000) t.warned = false;
   save(); render(); toast('+1 minuto');
@@ -484,12 +490,13 @@ function endRound(winner, reason) {
   ev(c, `Ronda ${c.round}: ${winner >= 0 ? 'gana ' + c.teams[winner].name : 'empate'}`);
   c.totalMs += c.timer.elapsed;
   c.timer = freshTimer(c.cfg);
+  // Sin límite de rondas: la partida sigue hasta tocar «Terminar partida»
   const need = Math.floor(c.cfg.rounds / 2) + 1;
-  const over = c.round >= c.cfg.rounds || (c.mode === 'elim' && Math.max(...c.score) >= need);
+  const over = c.cfg.rounds > 0 && (c.round >= c.cfg.rounds || (c.mode === 'elim' && Math.max(...c.score) >= need));
   if (over) { horn(); return finishMatch(); }
   c.round++; c.out = {};
   save(); render(); horn();
-  dialog(`<h3>Ronda ${c.round - 1} terminada</h3><p>${scoreLine(c)}. Sigue la ronda ${c.round} de ${c.cfg.rounds}.</p><div class="opts">
+  dialog(`<h3>Ronda ${c.round - 1} terminada</h3><p>${scoreLine(c)}. Sigue la ${roundLabel(c).toLowerCase()}.</p><div class="opts">
     <button class="btn primary" data-dlg="r">⛽ Tiempo de recarga (${S.settings.reloadMin} min)</button>
     <button class="btn" data-dlg="o">Otro tiempo de recarga…</button>
     <button class="btn ghost" data-dlg="n">Seguir sin recarga</button></div>`,
@@ -520,7 +527,7 @@ function renderReload() {
   const el = $('#reload'), r = S.reload;
   el.classList.toggle('show', !!r);
   if (!r) { el.innerHTML = ''; return; }
-  const c = S.current, next = c ? (MODES[c.mode].kind === 'rounds' ? `Sigue: ronda ${c.round} de ${c.cfg.rounds}` : `Partida en curso: ${MODES[c.mode].name}`) : 'Entre partidas';
+  const c = S.current, next = c ? (MODES[c.mode].kind === 'rounds' ? `Sigue: ${roundLabel(c).toLowerCase()}` : `Partida en curso: ${MODES[c.mode].name}`) : 'Entre partidas';
   el.innerHTML = `<div class="rl-in">
     <div class="rl-icon">⛽</div><h1>Tiempo de recarga</h1>
     <p class="muted">Carguen aire y pintura · ${esc(next)}</p>
@@ -751,8 +758,9 @@ function viewMore() {
     <button class="btn wide" data-act="testsound">Probar bocina</button>
   </section>
   <section><h2>⚡ Potencia de fuego (para balancear)</h2>
+    ${typeof fireLocked === 'function' && fireLocked() ? '<p class="muted small">🔒 La define el dueño del grupo: todos usan los mismos valores.</p>' : typeof inGroup === 'function' && inGroup() ? '<p class="muted small">👑 Eres el dueño del grupo: lo que cambies aquí aplica para todos.</p>' : ''}
     <table class="firetbl"><tr><th></th><th>Tipo</th><th>Semi</th><th>Auto</th></tr>
-    ${Object.entries(GTYPES).map(([k, n]) => `<tr><td></td><td>${n}</td>${['semi', 'auto'].map((md) => `<td><input type="number" step="0.5" min="0" max="10" inputmode="decimal" data-fire="${k}.${md}" value="${fireTable()[k][md]}" aria-label="${n} ${md}"></td>`).join('')}</tr>`).join('')}
+    ${Object.entries(GTYPES).map(([k, n]) => `<tr><td></td><td>${n}</td>${['semi', 'auto'].map((md) => `<td><input type="number" step="0.5" min="0" max="10" inputmode="decimal" data-fire="${k}.${md}" value="${fireTable()[k][md]}" aria-label="${n} ${md}"${typeof fireLocked === 'function' && fireLocked() ? ' disabled' : ''}></td>`).join('')}</tr>`).join('')}
     </table>
     <p class="help small">El sorteo reparte parejo las automáticas y la suma de potencia de cada equipo. Con datos de ranking, primero empareja los puntos.</p>
   </section>
@@ -801,7 +809,6 @@ function importData(file) {
 /* ---------- Eventos ---------- */
 const ACT = {
   mode: (d) => { if (d.k === 'vip' && setup.teams.length > 2) return toast('Escolta VIP es solo para 2 equipos'); setup.mode = d.k; setup.cfg = { ...MODES[d.k].defaults }; saveSetup(); render(); },
-  color: (d) => { setup.teams[+d.i].color = d.c; saveSetup(); render(); },
   nteams: (d) => setTeamCount(+d.n),
   balance: balanceTeams,
   ponoff: (d) => { const g = setup.present[d.id]; g.on = !g.on; saveSetup(); render(); },
@@ -925,7 +932,10 @@ document.addEventListener('input', (e) => {
   if (el.hasAttribute('data-field')) { S.settings.field = el.value; save(); }
   if (el.dataset.fire) {
     const [k, md] = el.dataset.fire.split('.'), v = parseFloat(el.value);
-    if (Number.isFinite(v) && v >= 0) { S.settings.fire = JSON.parse(JSON.stringify(fireTable())); S.settings.fire[k][md] = v; save(); }
+    if (Number.isFinite(v) && v >= 0 && v <= 10) {
+      const t = JSON.parse(JSON.stringify(fireTable())); t[k][md] = v;
+      if (!(typeof setGroupFire === 'function' && setGroupFire(t))) { S.settings.fire = t; save(); }
+    }
   }
   if (el.hasAttribute('data-reloadmin')) { S.settings.reloadMin = clamp(el.value, 1, 30, 5); save(); }
 });

@@ -54,9 +54,6 @@ input:focus { outline: 2px solid var(--accent-hi); outline-offset: 0; }
 .teams-setup { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .team-card { background: var(--panel); border: 2px solid var(--c); border-radius: var(--radius); padding: 10px; }
 .team-card .tname { font-weight: 700; border-color: transparent; background: color-mix(in srgb, var(--c) 18%, var(--panel2)); }
-.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
-.sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; }
-.sw.on { border-color: #fff; box-shadow: 0 0 0 2px var(--bg) inset; }
 .count { font-size: .85rem; color: var(--muted); }
 
 .add { display: flex; gap: 8px; margin-bottom: 12px; }
