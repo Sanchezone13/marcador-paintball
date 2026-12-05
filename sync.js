@@ -77,6 +77,7 @@ function cleanPlayer(d) {
     markers: (Array.isArray(d.markers) ? d.markers : []).filter((m) => m && ID_RE.test(m.id)).slice(0, 20).map((m) => ({ id: m.id, name: str(m.name, 60), ...gearOk(m), gear: undefined })) };
   p.markers.forEach((m) => delete m.gear);
   if (d.last && typeof d.last === 'object') p.last = gearOk(d.last);
+  if (d.profile === true) p.profile = true;
   return p;
 }
 function cleanMatch(d) {
@@ -101,7 +102,7 @@ const myId = () => S.profile && S.profile.playerId;
 // Mi jugador se comparte con mis marcadoras (nombre, tipo y modo); servicios y planes se quedan aquí
 function sharedPlayer(p) {
   if (p.id !== myId()) return p;
-  return { ...p, markers: (S.markers || []).map((m) => ({ id: m.id, name: markerName(m), type: GTYPES[m.type] ? m.type : 'woods', mode: GMODES[m.mode] ? m.mode : 'semi' })) };
+  return { ...p, markers: (S.markers || []).map((m) => ({ id: m.id, name: markerName(m), type: GTYPES[m.type] ? m.type : 'woods', mode: GMODES[m.mode] ? m.mode : 'semi' })), profile: true };
 }
 function pendingChanges() {
   const C = cloud(), g = SY.group.id, up = { players: [], matches: [] };

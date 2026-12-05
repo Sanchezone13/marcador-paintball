@@ -87,6 +87,8 @@ function playerStats() {
   });
   return st;
 }
+// Solo entran al ranking los jugadores con perfil (alguien los eligió como "yo" en su app)
+const hasProfile = (pid) => { const p = findP(pid); return !!p && (!!p.profile || (S.profile && S.profile.playerId === pid)); };
 const kd = (s) => (s.outs ? (s.elims / s.outs).toFixed(1) : s.elims ? s.elims.toFixed(1) : '–');
 
 /* ---------- Sonido, vibración y pantalla encendida ---------- */
@@ -680,20 +682,20 @@ function viewPlayers() {
   return `
   <header class="top"><h1>Jugadores</h1></header>
   <section><form class="add" data-form="addplayer"><input name="name" placeholder="Nombre o alias" maxlength="24" autocomplete="off"><button class="btn">Agregar</button></form></section>
-  ${list.length ? `<ul class="list">${list.map((p) => `<li><button data-act="openplayer" data-id="${p.id}"><b>${esc(p.name)}</b><small>${st[p.id].played} partidas · ${st[p.id].pts} pts</small></button></li>`).join('')}</ul>`
+  ${list.length ? `<ul class="list">${list.map((p) => `<li><button data-act="openplayer" data-id="${p.id}"><b>${esc(p.name)}</b><small>${st[p.id].played} partidas${hasProfile(p.id) ? ` · ${st[p.id].pts} pts` : ' · sin perfil'}</small></button></li>`).join('')}</ul>`
     : '<div class="empty"><span>👥</span>Agrega a los jugadores del campo para llevar sus estadísticas.</div>'}`;
 }
 function viewPlayer() {
   const p = S.players.find((x) => x.id === viewArg);
   if (!p) return '<p class="empty">Jugador no encontrado.</p>';
   const s = playerStats()[p.id];
-  const ranked = Object.values(playerStats()).filter((x) => x.played).sort((a, b) => b.pts - a.pts);
-  const pos = ranked.findIndex((x) => x.id === p.id) + 1;
+  const ranked = Object.values(playerStats()).filter((x) => x.played && hasProfile(x.id)).sort((a, b) => b.pts - a.pts);
+  const pos = ranked.findIndex((x) => x.id === p.id) + 1, prof = hasProfile(p.id);
   const mine = S.matches.filter((m) => m.teams.some((t) => t.players.includes(p.id))).slice(0, 10);
   const box = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
   return `
   <button class="back" data-go="players">‹ Jugadores</button>
-  <header class="top"><div><small>${pos ? `#${pos} del ranking` : 'Sin partidas'}</small><h1>${esc(p.name)}</h1></div></header>
+  <header class="top"><div><small>${!prof ? 'Sin perfil · no entra al ranking' : pos ? `#${pos} del ranking` : 'Sin partidas'}</small><h1>${esc(p.name)}</h1></div></header>
   <section class="stats">
     ${box(s.pts, 'Puntos')}${box(s.played, 'Partidas')}${box(s.played ? Math.round((s.wins / s.played) * 100) + '%' : '–', 'Victorias')}
     ${box(s.elims, 'Eliminaciones')}${box(s.outs, 'Veces eliminado')}${box(kd(s), 'E/M')}
@@ -711,8 +713,8 @@ function viewPlayer() {
 
 /* ---------- Ranking ---------- */
 function viewRanking() {
-  const r = Object.values(playerStats()).filter((s) => s.played).sort((a, b) => b.pts - a.pts || b.wins - a.wins || b.elims - a.elims);
-  if (!r.length) return '<header class="top"><h1>Ranking</h1></header><div class="empty"><span>🏆</span>El ranking aparece cuando terminas partidas con jugadores registrados.</div>';
+  const r = Object.values(playerStats()).filter((s) => s.played && hasProfile(s.id)).sort((a, b) => b.pts - a.pts || b.wins - a.wins || b.elims - a.elims);
+  if (!r.length) return '<header class="top"><h1>Ranking</h1></header><div class="empty"><span>🏆</span>El ranking aparece cuando terminas partidas con jugadores que tienen perfil.</div>';
   const pod = (s, cls, medal) => (s ? `<div class="pod ${cls}" data-act="openplayer" data-id="${s.id}"><div class="medal">${medal}</div><b>${esc(s.name)}</b><small>${s.pts} pts</small></div>` : '<div></div>');
   return `
   <header class="top"><h1>Ranking</h1></header>
@@ -720,7 +722,7 @@ function viewRanking() {
   <table><tr><th>#</th><th>Jugador</th><th>Pts</th><th>PJ</th><th>G</th><th>🎯</th><th>E/M</th></tr>
   ${r.map((s, i) => `<tr data-act="openplayer" data-id="${s.id}"><td>${i + 1}</td><td>${esc(s.name)}</td><td><b>${s.pts}</b></td><td>${s.played}</td><td>${s.wins}</td><td>${s.elims}</td><td>${kd(s)}</td></tr>`).join('')}
   </table>
-  <p class="muted small">Puntos: ${POINTS.play} por jugar, ${POINTS.win} por victoria, ${POINTS.draw} por empate, ${POINTS.elim} por eliminación, ${POINTS.flag} por captura y ${POINTS.mvp} por MVP. PJ = partidas jugadas, G = ganadas, E/M = eliminaciones por cada vez eliminado.</p>`;
+  <p class="muted small">Puntos: ${POINTS.play} por jugar, ${POINTS.win} por victoria, ${POINTS.draw} por empate, ${POINTS.elim} por eliminación, ${POINTS.flag} por captura y ${POINTS.mvp} por MVP. PJ = partidas jugadas, G = ganadas, E/M = eliminaciones por cada vez eliminado. Solo aparecen jugadores con perfil en la app.</p>`;
 }
 
 /* ---------- Historial ---------- */
