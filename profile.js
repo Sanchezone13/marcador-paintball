@@ -143,8 +143,7 @@ function markerForm(m) {
   m = m || {};
   dialog(`<h3>${m.id ? 'Editar marcadora' : 'Nueva marcadora'}</h3>
   <form data-form="marker" data-id="${m.id || ''}" class="fgrid">
-    <label>Marca<input name="brand" required maxlength="40" value="${esc(m.brand || '')}" placeholder="p. ej. Planet Eclipse" autocomplete="off"></label>
-    <label>Modelo<input name="model" maxlength="60" value="${esc(m.model || '')}" placeholder="p. ej. CS3" autocomplete="off"></label>
+    ${brandModelFields(m.brand || '', m.model || '')}
     <label>Apodo (opcional)<input name="nickname" maxlength="30" value="${esc(m.nickname || '')}" autocomplete="off"></label>
     <div class="cfg"><label>Tipo<select name="type">${Object.entries(GTYPES).map(([k, n]) => `<option value="${k}" ${(m.type || 'woods') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${(m.mode || 'semi') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
@@ -412,7 +411,7 @@ Object.assign(ACT, {
   pmarkerform: (d) => {
     const p = findP(d.id), mk = (p.markers || []).find((x) => x.id === d.m) || { type: 'woods', mode: 'semi' };
     dialog(`<h3>${mk.id ? 'Editar marcadora' : 'Marcadora de ' + esc(p.name)}</h3><form data-form="pmarker" data-id="${p.id}" data-m="${mk.id || ''}" class="fgrid">
-      <label>Marcadora<input name="name" required maxlength="40" value="${esc(mk.name || '')}" placeholder="p. ej. Tippmann TMC" autocomplete="off"></label>
+      ${(() => { const sp = splitMarkerName(mk.name); return brandModelFields(sp.brand, sp.model); })()}
       <div class="cfg"><label>Tipo<select name="type">${Object.entries(GTYPES).map(([k, n]) => `<option value="${k}" ${mk.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${mk.mode === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="opts"><button class="btn primary">Guardar</button>${mk.id ? '<button type="button" class="btn danger" data-act="delpmarker">Quitar marcadora</button>' : ''}</div></form>`);
@@ -588,7 +587,7 @@ Object.assign(FORMS, {
     catch (e) { toast(e.message); }
   },
   pmarker: (f) => {
-    const p = findP(f.dataset.id), name = f.elements.name.value.trim().replace(/\s+/g, ' ');
+    const p = findP(f.dataset.id), name = `${f.elements.brand.value} ${f.elements.model.value}`.trim().replace(/\s+/g, ' ').slice(0, 60);
     if (!name) return;
     p.markers = p.markers || [];
     let mk = p.markers.find((x) => x.id === f.dataset.m);

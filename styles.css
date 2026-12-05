@@ -270,3 +270,6 @@ div.chip { cursor: default; }
 
 .chkrow { flex-direction: row !important; align-items: center; gap: 10px !important; color: var(--text) !important; }
 .chkrow input { width: 22px; height: 22px; flex-shrink: 0; }
+
+.cathint:empty { display: none; }
+.catother[hidden] { display: none !important; }

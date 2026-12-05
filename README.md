@@ -43,6 +43,7 @@ npx serve .
 
 Comparte **jugadores, partidas confirmadas y ranking** entre los celulares del equipo. Todo sigue funcionando sin señal; se sincroniza al haber internet.
 
+- **Para conectarse se necesita perfil** (Perfil → tu jugador): así cada quien aparece en Jugadores con sus marcadoras.
 - **Configuración (una vez):** en Supabase, activar *Authentication → Allow anonymous sign-ins* y correr `supabase/schema.sql` en *SQL Editor*. Crea las tablas y las reglas de seguridad (RLS): solo quien entró con el código del grupo lee y escribe, y solo el admin de cada partida confirma reportes.
 - **Más → Grupo en línea:** la primera persona crea el grupo con un código (mín. 6 caracteres); los demás se unen con ese código. Al unirse, los jugadores con el mismo nombre se fusionan y se ofrece subir lo que había solo en el celular.
 - **Partida con código:** al iniciar una partida, el celular del admin genera un código de 5 caracteres. Quien tenga internet (p. ej. en el hotspot del admin) se une desde *Partida → Unirme con código* y reporta *Eliminé a…* / *Me eliminaron*. Si el tirador y la víctima coinciden se confirma solo; si no, llega a la bandeja del admin (✓ / ✕). La recarga del admin aparece en los celulares de los jugadores.

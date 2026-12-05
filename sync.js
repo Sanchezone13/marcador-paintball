@@ -604,6 +604,11 @@ Object.assign(FORMS, {
   },
 });
 async function groupSubmit(f, create) {
+  if (!myId() || !S.players.some((p) => p.id === myId())) {
+    return dialog(`<h3>👤 Primero tu perfil</h3><p>Para conectarte al grupo necesitas tu perfil de jugador: así apareces en Jugadores de todos, con tus marcadoras.</p>
+      <div class="opts"><button class="btn primary" data-dlg="go">Crear mi perfil</button><button class="btn ghost" data-dlg="no">Cancelar</button></div>`,
+    { go: () => { S.onboarded = false; obStep = 1; go('welcome'); } });
+  }
   const b = f.querySelector('button'), txt = b.textContent; b.disabled = true; b.textContent = 'Conectando…';
   try { await enterGroup(f.elements.code.value, create, f.elements.name && f.elements.name.value); } catch (e) { toast(friendly(e)); } finally { b.disabled = false; b.textContent = txt; }
 }
