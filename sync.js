@@ -57,7 +57,7 @@ function friendly(e) {
   if (m.includes('codigo_corto')) return 'El código debe tener al menos 6 caracteres';
   if (m.includes('grupo_existe')) return 'El grupo ya existe: únete con su código';
   if (m.includes('no_autorizado')) return 'Solo quien creó el grupo puede cambiar el código';
-  if (/row-level/i.test(m) && SY.kicked) return 'El código del grupo cambió: vuelve a entrar con el nuevo';
+  if (/row-level/i.test(m) && SY.kicked) return 'Ya no estás en el grupo (cambió el código o se borró): vuelve a entrar';
   if (/anonymous/i.test(m)) return 'Falta activar "Allow anonymous sign-ins" en Supabase';
   if (/does not exist|schema cache|Could not find/i.test(m)) return 'Falta correr el script SQL en Supabase';
   return m || 'Error de conexión';
@@ -180,7 +180,7 @@ async function syncNow(opts = {}) {
   try {
     const role = await rpc('group_role', {});
     SY.owner = !!(role && role.owner);
-    if (role && !role.member) { SY.kicked = true; throw new SyncError('El código del grupo cambió: vuelve a entrar con el nuevo', 'kicked'); }
+    if (role && !role.member) { SY.kicked = true; throw new SyncError('Ya no estás en el grupo (cambió el código o se borró): vuelve a entrar', 'kicked'); }
     SY.kicked = false;
     const [players, matches] = await Promise.all([fetchAll('players'), fetchAll('matches')]);
     changed = mergeRemote(players, matches);
@@ -211,6 +211,10 @@ async function enterGroup(code, create, name) {
   code = String(code || '').trim();
   const g = create ? await rpc('create_group', { p_name: name || 'Peras Recon', p_code: code }) : await rpc('join_group', { p_code: code });
   if (!g || !g.id) throw new SyncError('Respuesta inesperada', 'http');
+  // ¿Es otro grupo (p. ej. se borró y se creó uno nuevo)? Entonces nada de lo de este celular está en él todavía
+  const prev = S.cloudGroup || (SY.group && SY.group.id);
+  if (prev && prev !== g.id) { S.cloud = { p: {}, m: {} }; S.matches.forEach((m) => { m.cloud = false; }); }
+  S.cloudGroup = g.id; saveLocal();
   SY.group = { id: g.id, name: str(g.name, 40) }; SY.code = code; SY.error = null; SY.kicked = false; SY.owner = !!create; saveSync();
   await syncNow({ pullOnly: true });
   // Lo que había solo en este celular: ¿subirlo al grupo?
@@ -372,17 +376,18 @@ async function liveLoop() {
 /* ---------- Vistas ---------- */
 const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : new Date(t).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }); };
 
+const createGroupHtml = () => `<details class="howto"><summary>¿Primera vez o se borró el grupo? Crear el grupo</summary>
+        <p class="help small">Solo una persona lo hace, una vez. Inventa un código de al menos 6 caracteres y compártelo solo con tu equipo.</p>
+        <form data-form="groupcreate" class="fgrid"><label>Nombre del grupo<input name="name" value="Peras Recon" maxlength="40"></label>
+          <label>Código de acceso<input name="code" minlength="6" maxlength="40" autocomplete="off" autocapitalize="off" required></label>
+          <button class="btn primary">Crear grupo</button></form>
+      </details>`;
 function groupSectionHtml() {
   if (!inGroup()) {
     return `<section><h2>☁️ Grupo en línea</h2>
       <p class="help">Conecta este celular al grupo de tu equipo para compartir <b>jugadores, ranking e historial</b> y unirte a partidas con código. Necesita internet solo para sincronizar.</p>
       <form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Unirme</button></form>
-      <details class="howto"><summary>¿Primera vez? Crear el grupo</summary>
-        <p class="help small">Solo una persona lo hace, una vez. Inventa un código de al menos 6 caracteres y compártelo solo con tu equipo.</p>
-        <form data-form="groupcreate" class="fgrid"><label>Nombre del grupo<input name="name" value="Peras Recon" maxlength="40"></label>
-          <label>Código de acceso<input name="code" minlength="6" maxlength="40" autocomplete="off" autocapitalize="off" required></label>
-          <button class="btn primary">Crear grupo</button></form>
-      </details>
+      ${createGroupHtml()}
     </section>`;
   }
   const n = pendingCount();
@@ -390,7 +395,7 @@ function groupSectionHtml() {
     <p>Conectado a <b>${esc(SY.group.name)}</b></p>
     <p class="muted small">${SY.lastSync ? `Última sincronización: ${ago(SY.lastSync)}` : 'Aún sin sincronizar'}${n ? ` · ${n} cambio${n === 1 ? '' : 's'} por subir` : ''}</p>
     ${SY.error ? `<p class="small" style="color:var(--accent-hi)">⚠️ ${esc(SY.error)}</p>` : ''}
-    ${SY.kicked ? `<form class="add" data-form="groupjoin"><input name="code" placeholder="Código nuevo del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Entrar</button></form>` : ''}
+    ${SY.kicked ? `<form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Entrar</button></form>${createGroupHtml()}` : ''}
     <div class="actions"><button class="btn" data-act="syncnow">🔄 Sincronizar</button><button class="btn ghost" data-act="leavegroup">Salir del grupo</button></div>
     ${SY.owner ? '<button class="btn wide" data-act="groupcode" style="margin-top:10px">🔑 Cambiar código del grupo</button>' : ''}
     <p class="help small">Se comparten jugadores, partidas confirmadas y ranking. Tu perfil (marcadoras, tanques, loadouts) se queda en este celular.</p>
