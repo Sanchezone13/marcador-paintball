@@ -21,6 +21,11 @@ if ($sw -match "paintball-v(\d+)") {
   $next = [int]$Matches[1] + 1
   $sw = $sw -replace "paintball-v\d+", "paintball-v$next"
   [System.IO.File]::WriteAllText("$PSScriptRoot\sw.js", $sw)
+  # Compilación y fecha que se ven en Más (la versión, p. ej. 1.0.0-beta.1, se cambia a mano en app.js)
+  $app = [System.IO.File]::ReadAllText("$PSScriptRoot\app.js")
+  $app = $app -replace "const APP_BUILD = \d+;", "const APP_BUILD = $next;"
+  $app = $app -replace "const APP_DATE = '[0-9-]+';", "const APP_DATE = '$(Get-Date -Format yyyy-MM-dd)';"
+  [System.IO.File]::WriteAllText("$PSScriptRoot\app.js", $app, (New-Object System.Text.UTF8Encoding $false))
 }
 
 git add -A

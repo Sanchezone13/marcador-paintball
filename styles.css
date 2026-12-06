@@ -311,3 +311,7 @@ body.gate nav { display: none; }
   #splash b { animation: none; opacity: 1; }
   #splash { animation-delay: .8s; }
 }
+
+/* Versión al final de Más */
+.version { text-align: center; margin: 2px 0 18px; }
+.version b { color: var(--text); }

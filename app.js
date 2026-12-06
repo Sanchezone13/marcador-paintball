@@ -3,6 +3,11 @@
    Todo se guarda en el dispositivo (localStorage). */
 
 const KEY = 'marcador-paintball-v1';
+// Versión (se cambia a mano). Compilación y fecha las actualiza deploy.ps1 en cada publicación.
+const APP_VERSION = '1.0.0-beta.1';
+const APP_BUILD = 16;
+const APP_DATE = '2026-12-05';
+const versionLabel = () => APP_VERSION.replace(/-beta\.(\d+)$/, ' beta $1').replace(/-beta$/, ' beta');
 
 const MODES = {
   elim: {
@@ -788,7 +793,8 @@ function viewMore() {
     </div>
   </section>
   <section><button class="btn danger wide" data-act="wipe">Borrar todos los datos</button></section>
-  <p class="muted small" style="text-align:center">Peras App · ${S.players.length} jugadores · ${S.matches.length} partidas</p>`;
+  <p class="muted small" style="text-align:center">Peras App · ${S.players.length} jugadores · ${S.matches.length} partidas</p>
+  <p class="muted small version">Versión <b>${esc(versionLabel())}</b> · compilación ${APP_BUILD} · ${esc(fday(APP_DATE))}</p>`;
 }
 
 function exportData() {
