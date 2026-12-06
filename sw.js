@@ -1,6 +1,6 @@
 // Service worker: funciona sin conexión (primero caché, actualiza en segundo plano)
 // deploy.ps1 sube el número de versión en cada publicación para forzar la actualización
-const CACHE = 'paintball-v14';
+const CACHE = 'paintball-v15';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'catalog.js', 'plans.js', 'profile.js', 'sync.js', 'install.js', 'manifest.webmanifest', 'favicon.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

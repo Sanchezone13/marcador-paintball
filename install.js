@@ -188,3 +188,13 @@ function qrSvg(text) {
   M.forEach((row, y) => row.forEach((on, x) => { if (on) d += `M${x + q},${y + q}h1v1h-1z`; }));
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + q * 2} ${n + q * 2}" shape-rendering="crispEdges" role="img" aria-label="Código QR para abrir Peras App"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
+
+/* ---------- Animación de entrada ---------- */
+// La anima el CSS; aquí solo se puede saltar con un toque y se quita del documento al terminar
+(() => {
+  const sp = document.getElementById('splash'); if (!sp) return;
+  const remove = () => sp.remove();
+  sp.addEventListener('click', () => { sp.classList.add('skip'); setTimeout(remove, 250); });
+  sp.addEventListener('animationend', (e) => { if (e.target === sp) remove(); });
+  setTimeout(remove, 3000); // por si el navegador no avisa del final de la animación
+})();
