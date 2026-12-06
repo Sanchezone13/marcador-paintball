@@ -242,3 +242,76 @@ drop policy if exists reports_update on public.reports;
 create policy reports_update on public.reports for update to authenticated using (
   exists (select 1 from public.live_matches lm where lm.code = reports.code and lm.admin_user = auth.uid())
 );
+
+-- ---------- Perfiles protegidos ----------
+-- Cada jugador con perfil queda ligado al celular que lo eligió como "yo" (owner_user).
+-- Solo ese celular cambia su nombre y marcadoras o lo borra. El dueño del grupo puede borrarlo o liberarlo.
+-- Los demás solo pueden actualizar "last" (la marcadora con la que jugó la última vez, que pone el admin de la partida).
+alter table public.players add column if not exists owner_user uuid;
+create index if not exists players_updated_idx on public.players(group_id, updated_at);
+create index if not exists matches_updated_idx on public.matches(group_id, updated_at);
+
+create or replace function public.players_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then return new; end if; -- SQL Editor / administración
+  if current_setting('peras.owner_change', true) = 'on' then return new; end if; -- claim_player / release_player
+  if tg_op = 'INSERT' then
+    -- Un jugador nuevo con perfil es de quien lo crea
+    new.owner_user := case when new.data ->> 'profile' = 'true' and not new.deleted then uid else null end;
+    return new;
+  end if;
+  new.group_id := old.group_id;
+  if old.owner_user is null or old.owner_user = uid then
+    new.owner_user := old.owner_user; -- se reclama solo con claim_player
+    return new;
+  end if;
+  -- Perfil de otra persona
+  new.owner_user := old.owner_user;
+  if new.deleted and not old.deleted and exists (select 1 from public.groups g where g.id = old.group_id and g.owner_user = uid) then
+    return new; -- el dueño del grupo puede borrarlo
+  end if;
+  new.deleted := old.deleted;
+  new.data := case when new.data ? 'last' then jsonb_set(old.data, '{last}', new.data -> 'last') else old.data end;
+  return new;
+end $$;
+drop trigger if exists players_guard on public.players;
+create trigger players_guard before insert or update on public.players for each row execute function public.players_guard();
+
+-- "Este jugador soy yo": liga el perfil a este celular si está libre (y suelta cualquier otro que tuviera)
+create or replace function public.claim_player(p_id text) returns json
+language plpgsql security definer set search_path = public as $$
+declare r public.players%rowtype;
+begin
+  if auth.uid() is null then raise exception 'sin_sesion'; end if;
+  select * into r from public.players where id = p_id;
+  if not found or not public.is_member(r.group_id) then return json_build_object('ok', false, 'reason', 'no_existe'); end if;
+  if r.deleted then return json_build_object('ok', false, 'reason', 'borrado'); end if;
+  if r.owner_user is not null and r.owner_user <> auth.uid() then return json_build_object('ok', false, 'reason', 'ocupado'); end if;
+  perform set_config('peras.owner_change', 'on', true);
+  update public.players set owner_user = null where owner_user = auth.uid() and group_id = r.group_id and id <> p_id;
+  update public.players set owner_user = auth.uid(), data = jsonb_set(data, '{profile}', 'true'::jsonb) where id = p_id;
+  perform set_config('peras.owner_change', 'off', true);
+  return json_build_object('ok', true);
+end $$;
+
+-- Liberar un perfil (solo el dueño del grupo): la persona lo vuelve a reclamar desde su celular nuevo
+create or replace function public.release_player(p_id text) returns json
+language plpgsql security definer set search_path = public as $$
+declare gid uuid;
+begin
+  select p.group_id into gid from public.players p join public.groups g on g.id = p.group_id
+    where p.id = p_id and g.owner_user = auth.uid() and public.is_member(p.group_id);
+  if gid is null then raise exception 'no_autorizado'; end if;
+  perform set_config('peras.owner_change', 'on', true);
+  update public.players set owner_user = null where id = p_id;
+  perform set_config('peras.owner_change', 'off', true);
+  return json_build_object('ok', true);
+end $$;
+
+revoke all on function public.claim_player(text) from public, anon;
+revoke all on function public.release_player(text) from public, anon;
+revoke all on function public.players_guard() from public, anon, authenticated;
+grant execute on function public.claim_player(text) to authenticated;
+grant execute on function public.release_player(text) to authenticated;

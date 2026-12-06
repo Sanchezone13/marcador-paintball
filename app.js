@@ -700,6 +700,12 @@ function viewPlayer() {
   const pos = ranked.findIndex((x) => x.id === p.id) + 1, prof = hasProfile(p.id);
   const mine = S.matches.filter((m) => m.teams.some((t) => t.players.includes(p.id))).slice(0, 10);
   const box = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
+  // En el grupo, un perfil ligado a otro celular solo lo edita su dueño (ver sync.js)
+  const locked = typeof playerLocked === 'function' && playerLocked(p.id), isMe = S.profile && S.profile.playerId === p.id;
+  const gOwner = typeof SY !== 'undefined' && SY.owner;
+  const lockHtml = !locked ? `<div class="actions"><button class="btn" data-act="rename" data-id="${p.id}">✏️ Renombrar</button><button class="btn danger" data-act="delplayer" data-id="${p.id}">Eliminar</button></div>`
+    : `<section class="lockbox"><p>🔒 ${isMe ? 'Tu perfil está ligado a <b>otro celular</b> (por ejemplo, si te registraste en Safari antes de instalar la app). Pídele al dueño del grupo que lo libere: en segundos quedará ligado a este.' : `Solo <b>${esc(p.name)}</b> puede editar su perfil, desde su celular.`}</p>
+      ${gOwner ? `<p class="small muted">Como dueño del grupo puedes liberarlo (para que lo reclame desde otro celular) o eliminarlo.</p><div class="actions"><button class="btn" data-act="releaseplayer" data-id="${p.id}">🔓 Liberar perfil</button><button class="btn danger" data-act="delplayer" data-id="${p.id}">🗑 Eliminar</button></div>` : ''}</section>`;
   return `
   <button class="back" data-go="players">‹ Jugadores</button>
   <header class="top"><div><small>${!prof ? 'Sin perfil · no entra al ranking' : pos ? `#${pos} del ranking` : 'Sin partidas'}</small><h1>${esc(p.name)}</h1></div></header>
@@ -710,12 +716,14 @@ function viewPlayer() {
   </section>
   ${S.profile && S.profile.playerId === p.id ? `<section><div class="row-between"><h2>Mis marcadoras</h2><button class="btn small" data-act="newmarker">+ Agregar</button></div>
     ${(S.markers || []).length ? `<ul class="list">${S.markers.map((mk) => `<li><button data-act="openmarker" data-id="${mk.id}"><div class="mrow"><b>🔫 ${esc(markerName(mk))}</b><small>${GTYPES[mk.type || 'woods']} · ${GMODES[mk.mode || 'semi']} · ⚡${firepower({ type: mk.type || 'woods', mode: mk.mode || 'semi' })}</small></div><span>›</span></button></li>`).join('')}</ul>` : '<p class="muted small">Agrega tus marcadoras: son las mismas de la pestaña Perfil, con su plan de servicio.</p>'}
+  </section>` : locked ? `<section><h2>Sus marcadoras</h2>
+    ${(p.markers || []).length ? `<ul class="list">${p.markers.map((mk) => `<li><div class="mrow" style="padding:12px 14px"><b>🔫 ${esc(mk.name)}</b><small>${GTYPES[mk.type]} · ${GMODES[mk.mode]} · ⚡${firepower(mk)}</small></div></li>`).join('')}</ul>` : '<p class="muted small">Aún no registra marcadoras.</p>'}
   </section>` : `<section><div class="row-between"><h2>Sus marcadoras</h2><button class="btn small" data-act="pmarkerform" data-id="${p.id}">+ Agregar</button></div>
     ${(p.markers || []).length ? `<ul class="list">${p.markers.map((mk) => `<li><button data-act="pmarkerform" data-id="${p.id}" data-m="${mk.id}"><div class="mrow"><b>🔫 ${esc(mk.name)}</b><small>${GTYPES[mk.type]} · ${GMODES[mk.mode]} · ⚡${firepower(mk)}</small></div><span>✏️</span></button></li>`).join('')}</ul>` : ''}
     ${!(p.markers || []).length ? '<p class="muted small">Guarda sus marcadoras para elegirlas con un toque en la partida.</p>' : ''}
   </section>`}
   ${mine.length ? `<section><h2>Últimas partidas</h2><ul class="list">${mine.map((m) => matchRow(m, p.id)).join('')}</ul></section>` : ''}
-  <div class="actions"><button class="btn" data-act="rename" data-id="${p.id}">✏️ Renombrar</button><button class="btn danger" data-act="delplayer" data-id="${p.id}">Eliminar</button></div>`;
+  ${lockHtml}`;
 }
 
 /* ---------- Ranking ---------- */

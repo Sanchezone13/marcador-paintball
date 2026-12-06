@@ -270,3 +270,27 @@ div.chip { cursor: default; }
 
 .cathint:empty { display: none; }
 .catother[hidden] { display: none !important; }
+
+/* Plan precargado */
+.preset-box { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid var(--accent); border-radius: 14px; padding: 14px; }
+.preset-box p { margin: 0 0 10px; }
+
+/* Guía de instalación */
+body.gate nav { display: none; }
+.install { text-align: center; padding-top: 10px; }
+.install .logo { width: 84px; height: 84px; border-radius: 20px; margin: 6px auto 10px; display: block; }
+.install h1 { margin: 0 0 6px; }
+.install .seg { display: flex; gap: 8px; margin: 16px 0; }
+.install .seg button { flex: 1; }
+.steps { text-align: left; counter-reset: st; list-style: none; padding: 0; margin: 0 0 14px; }
+.steps li { counter-increment: st; position: relative; padding: 12px 12px 12px 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+.steps li::before { content: counter(st); position: absolute; left: 12px; top: 10px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.steps .ico { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-weight: 700; margin: 0 2px; }
+.warnbox { text-align: left; background: color-mix(in srgb, #eab308 14%, var(--panel)); border: 1px solid #eab308; border-radius: 12px; padding: 12px; margin: 10px 0; font-size: .92rem; }
+.qr { background: #fff; padding: 12px; border-radius: 14px; display: inline-block; margin: 10px 0; }
+.qr svg { display: block; width: 220px; height: 220px; }
+.url { word-break: break-all; font-size: .9rem; }
+
+/* Perfiles protegidos */
+.lockbox { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0; }
+.lockbox p { margin: 0 0 8px; }

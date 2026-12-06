@@ -13,6 +13,7 @@ const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 let SY = (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; } catch (e) { return {}; } })();
 const saveSync = () => localStorage.setItem(SYNC_KEY, JSON.stringify(SY));
 const inGroup = () => !!(SY.group && SY.group.id);
+let noOwnerCol = false; // la base aún no tiene owner_user (falta correr el SQL nuevo)
 let syncBusy = false, syncTimer = null, liveBusy = false, liveErr = null, liveKey = '', livePushAt = 0, joinKey = '', elimBy = null, tokenP = null;
 
 /* ---------- Conexión ---------- */
@@ -33,7 +34,11 @@ async function sbFetch(path, opts = {}, auth = true) {
 function setSession(d) {
   if (!d || !d.access_token) throw new SyncError('No se pudo iniciar sesión', 'auth');
   SY.session = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600) };
+  SY.uid = tokenUid(d.access_token) || SY.uid; // identifica a este celular (dueño de su perfil)
   saveSync();
+}
+function tokenUid(t) {
+  try { const b = String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(atob(b + '==='.slice((b.length + 3) % 4))).sub || null; } catch (e) { return null; }
 }
 function token() { if (!tokenP) tokenP = getToken().finally(() => { tokenP = null; }); return tokenP; }
 async function getToken() {
@@ -124,13 +129,48 @@ function remapPlayer(oldId, newId) {
   S = sw(S); if (setup) setup = sw(setup); undoStack = [];
 }
 
-async function fetchAll(table) {
+// Baja solo lo que cambió desde la última vez (since); sin since, todo. Los jugadores traen a qué celular están ligados.
+async function fetchRows(table, since) {
+  const cols = 'id,data,deleted,updated_at' + (table === 'players' && !noOwnerCol ? ',owner_user' : '');
+  const filt = since ? `&updated_at=gt.${encodeURIComponent(since)}` : '';
   let out = [];
-  for (let from = 0; ; from += 1000) {
-    const rows = await sbFetch(`/rest/v1/${table}?select=id,data,deleted&group_id=eq.${SY.group.id}&order=id&limit=1000&offset=${from}`);
-    out = out.concat(rows || []);
-    if (!rows || rows.length < 1000) return out;
+  try {
+    for (let from = 0; ; from += 1000) {
+      const rows = await sbFetch(`/rest/v1/${table}?select=${cols}&group_id=eq.${SY.group.id}${filt}&order=updated_at,id&limit=1000&offset=${from}`);
+      out = out.concat(rows || []);
+      if (!rows || rows.length < 1000) return out;
+    }
+  } catch (e) {
+    // Base sin el SQL nuevo (sin owner_user): sigue sin perfiles protegidos
+    if (table === 'players' && !noOwnerCol && /owner_user/.test((e && e.message) || '')) { noOwnerCol = true; return fetchRows(table, since); }
+    throw e;
   }
+}
+// Marca de tiempo para la siguiente vez, con 2 minutos de margen (cambios que se guardaron mientras leíamos)
+function nextSince(prev, rows) {
+  let max = prev ? Date.parse(prev) + 120000 : 0;
+  rows.forEach((r) => { const t = Date.parse(r.updated_at); if (t > max) max = t; });
+  return max ? new Date(max - 120000).toISOString() : prev || null;
+}
+
+/* ---------- Perfiles protegidos ---------- */
+const owners = () => S.owners || (S.owners = {});
+// ¿El perfil está ligado a otro celular? (entonces solo su dueño lo edita)
+function playerLocked(pid) {
+  if (!inGroup() || noOwnerCol) return false;
+  const o = owners()[pid];
+  return !!o && o !== SY.uid;
+}
+// Mi perfil: si está libre, lo ligo a este celular; si es de otro, aviso
+async function claimMine() {
+  const me = myId();
+  if (!me || noOwnerCol || !(me in cloud().p)) { SY.taken = false; return; }
+  if (owners()[me] === SY.uid) { SY.taken = false; return; }
+  try {
+    const r = await rpc('claim_player', { p_id: me });
+    if (r && r.ok) { owners()[me] = SY.uid; SY.taken = false; }
+    else if (r && r.reason === 'ocupado') SY.taken = true;
+  } catch (e) { if (e && e.code === 'offline') throw e; } // sin el SQL nuevo: nada que reclamar
 }
 function mergeRemote(players, matches) {
   let changed = false;
@@ -199,8 +239,15 @@ async function syncNow(opts = {}) {
       const f = validFire(role.fire);
       if (JSON.stringify(f) !== JSON.stringify(SY.fire || null)) { SY.fire = f; changed = true; }
     }
-    const [players, matches] = await Promise.all([fetchAll('players'), fetchAll('matches')]);
+    // Incremental: solo lo que cambió desde la última vez. Todo de nuevo si cambió el grupo o si faltan los dueños de perfil.
+    const same = S.cloudGroup === SY.group.id;
+    const pSince = same && S.ownersOk ? S.sinceP : null, mSince = same ? S.sinceM : null;
+    const [players, matches] = await Promise.all([fetchRows('players', pSince), fetchRows('matches', mSince)]);
     changed = mergeRemote(players, matches);
+    const O = owners();
+    players.forEach((r) => { if ('owner_user' in r && O[r.id] !== (r.owner_user || null)) { O[r.id] = r.owner_user || null; changed = true; } });
+    if (!noOwnerCol) S.ownersOk = true;
+    S.cloudGroup = SY.group.id; S.sinceP = nextSince(pSince, players); S.sinceM = nextSince(mSince, matches);
     if (!opts.pullOnly) {
       const up = pendingChanges();
       if (up.players.length) await upsert('players', up.players);
@@ -209,6 +256,9 @@ async function syncNow(opts = {}) {
       up.players.forEach(({ row, k }) => { if (k) C.p[row.id] = k; else delete C.p[row.id]; });
       up.matches.forEach(({ row, k }) => { if (k) C.m[row.id] = k; else delete C.m[row.id]; });
     }
+    const wasTaken = !!SY.taken;
+    await claimMine();
+    if (wasTaken !== !!SY.taken) changed = true;
     await flushLiveQ();
     SY.lastSync = Date.now(); SY.error = fireErr; ok = true;
     if (opts.manual) toast(fireErr || (changed ? '☁️ Datos actualizados' : '☁️ Todo al día'));
@@ -250,6 +300,7 @@ async function enterGroup(code, create, name) {
   // ¿Es otro grupo (p. ej. se borró y se creó uno nuevo)? Entonces nada de lo de este celular está en él todavía
   const prev = S.cloudGroup || (SY.group && SY.group.id);
   if (prev && prev !== g.id) { S.cloud = { p: {}, m: {} }; S.matches.forEach((m) => { m.cloud = false; }); }
+  if (prev !== g.id || !S.cloud || !Object.keys(S.cloud.p || {}).length) { S.sinceP = S.sinceM = null; S.owners = {}; S.ownersOk = false; } // baja todo la primera vez
   S.cloudGroup = g.id; saveLocal();
   SY.group = { id: g.id, name: str(g.name, 40) }; SY.code = code; SY.error = null; SY.kicked = false; SY.owner = !!create; saveSync();
   await syncNow({ pullOnly: true });
@@ -259,6 +310,9 @@ async function enterGroup(code, create, name) {
   const lp = S.players.filter((p) => !(p.id in C.p) && p.id !== myId()), lm = S.matches.filter((m) => !m.cloud);
   const done = () => {
     syncNow();
+    // Sin perfil todavía (bienvenida o recién instalada): que se elija de la lista del equipo
+    const hasMe = myId() && S.players.some((p) => p.id === myId());
+    if (!hasMe && typeof viewWelcome === 'function') { S.onboarded = false; obStep = 2; go('welcome'); return toast(`☁️ Conectado a ${SY.group.name}: ahora elígete de la lista`); }
     if (view === 'welcome' && typeof finishOnboarding === 'function') return finishOnboarding(`☁️ Conectado a ${SY.group.name}: ya apareces en Jugadores`);
     render(); toast(`☁️ Conectado a ${SY.group.name}`);
   };
@@ -271,7 +325,7 @@ async function enterGroup(code, create, name) {
 }
 function leaveGroup() {
   confirmDlg('Salir del grupo', 'Este celular deja de sincronizar. Los datos que ya tienes se quedan aquí.', 'Salir', () => {
-    SY = {}; saveSync(); S.cloud = { p: {}, m: {} }; S.joined = null; if (S.current) delete S.current.live; saveLocal(); render(); toast('Saliste del grupo');
+    SY = { session: SY.session, uid: SY.uid }; saveSync(); S.cloud = { p: {}, m: {} }; S.joined = null; S.sinceP = S.sinceM = null; S.owners = {}; S.ownersOk = false; if (S.current) delete S.current.live; saveLocal(); render(); toast('Saliste del grupo');
   }, true);
 }
 
@@ -431,6 +485,7 @@ function groupSectionHtml() {
     <p>Conectado a <b>${esc(SY.group.name)}</b></p>
     <p class="muted small">${SY.lastSync ? `Última sincronización: ${ago(SY.lastSync)}` : 'Aún sin sincronizar'}${n ? ` · ${n} cambio${n === 1 ? '' : 's'} por subir` : ''}</p>
     ${SY.error ? `<p class="small" style="color:var(--accent-hi)">⚠️ ${esc(SY.error)}</p>` : ''}
+    ${SY.taken ? '<p class="small" style="color:var(--accent-hi)">🔒 Tu perfil está ligado a otro celular: tus cambios de nombre y marcadoras no se suben. Pídele al dueño del grupo que lo libere.</p>' : ''}
     ${SY.kicked ? `<form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Entrar</button></form>${createGroupHtml()}` : ''}
     <div class="actions"><button class="btn" data-act="syncnow">🔄 Sincronizar</button><button class="btn ghost" data-act="leavegroup">Salir del grupo</button></div>
     ${SY.owner ? '<button class="btn wide" data-act="groupcode" style="margin-top:10px">🔑 Cambiar código del grupo</button>' : ''}
@@ -641,14 +696,33 @@ Object.assign(FORMS, {
   },
 });
 async function groupSubmit(f, create) {
-  if (!myId() || !S.players.some((p) => p.id === myId())) {
+  // Para unirse no hace falta perfil: después se elige de la lista del equipo. Para crear el grupo, sí.
+  if (create && (!myId() || !S.players.some((p) => p.id === myId()))) {
     return dialog(`<h3>👤 Primero tu perfil</h3><p>Para conectarte al grupo necesitas tu perfil de jugador: así apareces en Jugadores de todos, con tus marcadoras.</p>
       <div class="opts"><button class="btn primary" data-dlg="go">Crear mi perfil</button><button class="btn ghost" data-dlg="no">Cancelar</button></div>`,
-    { go: () => { S.onboarded = false; obStep = 1; go('welcome'); } });
+    { go: () => { S.onboarded = false; obStep = 2; go('welcome'); } });
   }
   const b = f.querySelector('button'), txt = b.textContent; b.disabled = true; b.textContent = 'Conectando…';
   try { await enterGroup(f.elements.code.value, create, f.elements.name && f.elements.name.value); } catch (e) { toast(friendly(e)); } finally { b.disabled = false; b.textContent = txt; }
 }
+
+/* ---------- Perfiles protegidos: acciones ---------- */
+const lockMsg = () => toast('🔒 Solo esa persona puede editar su perfil, desde su celular');
+const pmarkerPid = () => { const f = $('[data-form="pmarker"]'); return f && f.dataset.id; };
+['rename', 'pmarkerform'].forEach((k) => { const fn = ACT[k]; ACT[k] = (d) => (playerLocked(d.id) ? lockMsg() : fn(d)); });
+{ const fn = ACT.delpmarker; ACT.delpmarker = (d) => (playerLocked(pmarkerPid()) ? (closeDialog(), lockMsg()) : fn(d)); }
+{ const fn = FORMS.pmarker; FORMS.pmarker = (f) => (playerLocked(f.dataset.id) ? (closeDialog(), lockMsg()) : fn(f)); }
+{ const fn = FORMS.rename; if (fn) FORMS.rename = (f) => (playerLocked(f.dataset.id) ? (closeDialog(), lockMsg()) : fn(f)); }
+// Borrar un perfil ajeno: solo el dueño del grupo
+{ const fn = ACT.delplayer; ACT.delplayer = (d) => (playerLocked(d.id) && !SY.owner ? lockMsg() : fn(d)); }
+ACT.releaseplayer = (d) => {
+  if (!SY.owner) return toast('Solo el dueño del grupo puede liberar perfiles');
+  const p = findP(d.id); if (!p) return;
+  confirmDlg('Liberar perfil', `El perfil de <b>${esc(p.name)}</b> deja de estar ligado a su celular. Sus partidas y su ranking se conservan. La próxima vez que lo elija como "yo" (o en cuanto su app sincronice) quedará ligado a su celular nuevo.`, 'Liberar', async () => {
+    try { await rpc('release_player', { p_id: p.id }); owners()[p.id] = null; saveLocal(); render(); toast(`🔓 Perfil de ${p.name} liberado`); }
+    catch (e) { toast(friendly(e)); }
+  });
+};
 
 // Borrar todo también desconecta del grupo
 const _wipe = ACT.wipe;
@@ -660,5 +734,9 @@ document.addEventListener('DOMContentLoaded', () => {
   setInterval(updateJoinClock, 500);
   if (inGroup()) setTimeout(() => syncNow(), 800);
   window.addEventListener('online', () => { syncNow(); liveLoop(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && inGroup() && Date.now() - (SY.lastSync || 0) > 60000) syncNow(); });
+  // Con la app a la vista: revisa cambios cada 30 s (solo baja lo nuevo). En segundo plano o con la pantalla apagada, nada.
+  // Durante una partida en vivo no hace falta: esa se actualiza aparte cada 4 s.
+  const quiet = () => document.hidden || !inGroup() || S.current || S.joined || !navigator.onLine;
+  setInterval(() => { if (!quiet() && Date.now() - (SY.lastSync || 0) >= 25000) syncNow(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!quiet() && Date.now() - (SY.lastSync || 0) > 30000) syncNow(); });
 });

@@ -70,6 +70,7 @@ function viewProfile() {
   return `
   <header class="top"><div><small>Mi perfil</small><h1>${me ? esc(me.name) : 'Mi equipo'}</h1></div>
     <button class="btn small" data-act="pickme">${me ? 'Cambiar' : '¿Quién eres?'}</button></header>
+  ${me && typeof SY !== 'undefined' && SY.taken ? '<section class="lockbox"><p>🔒 Tu perfil está ligado a <b>otro celular</b> (por ejemplo, si te registraste en Safari antes de instalar la app). Pídele al dueño del grupo que lo libere: en segundos quedará ligado a este.</p></section>' : ''}
   ${me ? `<section class="stats">
       <div class="stat"><b>${st.pts}</b><small>Puntos</small></div><div class="stat"><b>${st.played}</b><small>Partidas</small></div>
       <div class="stat"><b>${st.played ? Math.round((st.wins / st.played) * 100) + '%' : '–'}</b><small>Victorias</small></div></section>
@@ -78,7 +79,7 @@ function viewProfile() {
 
   <section><div class="row-between"><h2>Mis marcadoras</h2><button class="btn small" data-act="newmarker">+ Agregar</button></div>
     ${S.markers.length ? `<ul class="list">${S.markers.map((m) => `<li><button data-act="openmarker" data-id="${m.id}"><div class="mrow"><b>🔫 ${esc(markerName(m))}${S.profile.activeMarker === m.id ? ' <span class="pill">Activa</span>' : ''}</b>
-      <small>${esc(m.nickname ? `${m.brand} ${m.model} · ` : '')}${GTYPES[m.type || 'woods']} ${GMODES[m.mode || 'semi']} · ${mDays(m)} jornada${mDays(m) === 1 ? '' : 's'}${m.plan && m.plan.by === 'claude' ? ' · plan del manual' : ''}</small></div>${pill(markerStatus(m))}</button></li>`).join('')}</ul>`
+      <small>${esc(m.nickname ? `${m.brand} ${m.model} · ` : '')}${GTYPES[m.type || 'woods']} ${GMODES[m.mode || 'semi']} · ${mDays(m)} jornada${mDays(m) === 1 ? '' : 's'}${m.plan && (m.plan.by === 'claude' || m.plan.by === 'preset') ? ' · plan del manual' : ''}</small></div>${pill(markerStatus(m))}</button></li>`).join('')}</ul>`
     : '<p class="muted small">Agrega tus marcadoras con marca y modelo. Claude busca el manual y arma el plan de servicio.</p>'}
   </section>
 
@@ -96,7 +97,8 @@ function viewProfile() {
 function viewMarker() {
   const m = S.markers.find((x) => x.id === viewArg);
   if (!m) return '<p class="empty">Marcadora no encontrada.</p>';
-  const plan = planOf(m), cl = m.plan && m.plan.by === 'claude' ? m.plan : null;
+  const plan = planOf(m), cl = m.plan && (m.plan.by === 'claude' || m.plan.by === 'preset') ? m.plan : null;
+  const preset = m.plan && m.plan.by === 'preset', canPreset = !preset && typeof presetFor === 'function' && presetFor(m.brand, m.model);
   const rule = (iv) => [iv.days ? `cada ${iv.days} jornada${iv.days === 1 ? '' : 's'}` : '', iv.months ? `cada ${iv.months} mes${iv.months === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' o ') || 'sin intervalo';
   const services = [...(m.services || [])].sort((a, b) => (a.date < b.date ? 1 : -1));
   return `
@@ -116,17 +118,19 @@ function viewMarker() {
     ${plan.intervals.map((iv, i) => { const s = intervalStatus(m, iv); return `<div class="svc">
       <div class="svc-h"><b>${esc(iv.label)}</b>${pill(s.st)}</div>
       <small class="muted">${esc(rule(iv))}${s.last ? ` · último: ${fday(s.last.date)}` : ' · sin registro'}${s.st < 2 && s.left ? ` · faltan ${esc(s.left)}` : ''}</small>
-      ${iv.detail ? `<p class="small">${esc(iv.detail)}</p>` : ''}
+      ${iv.detail ? `<p class="small">${esc(iv.detail)}</p>` : ''}${preset && iv.fromManual !== undefined ? `<small class="muted">${iv.fromManual ? '📖 Del manual' : '💡 Práctica común'}</small>` : ''}
       <div class="svc-a"><button class="btn small primary" data-act="svcdone" data-id="${m.id}" data-i="${i}">✓ Hecho hoy</button><button class="btn small ghost" data-act="ivform" data-id="${m.id}" data-i="${i}">Editar</button></div></div>`; }).join('')}
   </section>
 
-  <section class="claude-box"><h2>🤖 Manual y recomendaciones</h2>
+  ${canPreset ? `<section class="preset-box"><p>📦 Hay un <b>plan precargado</b> del manual oficial de la ${esc(m.brand)} ${esc(m.model)}.</p><button class="btn primary wide" data-act="usepreset" data-id="${m.id}">Usar plan precargado</button></section>` : ''}
+  <section class="claude-box"><h2>${preset ? '📦 Plan precargado del manual' : '🤖 Manual y recomendaciones'}</h2>
     ${cl ? `${safeUrl(cl.manual && cl.manual.url) ? `<p>📄 <a href="${esc(cl.manual.url)}" target="_blank" rel="noopener">${esc(cl.manual.title || 'Manual')}</a></p>` : '<p class="muted small">No se encontró el manual en línea; el plan usa recomendaciones generales para este modelo.</p>'}
       ${cl.lubricant ? `<p class="small"><b>Lubricante:</b> ${esc(cl.lubricant)}</p>` : ''}
       ${cl.recommendations && cl.recommendations.length ? `<ul class="recs">${cl.recommendations.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
       ${cl.notes ? `<p class="small muted">${esc(cl.notes)}</p>` : ''}
       ${cl.sources && cl.sources.length ? `<details><summary>Fuentes (${cl.sources.length})</summary><ul class="recs">${cl.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a></li>`).join('')}</ul></details>` : ''}
-      <p class="small muted">Consultado el ${fday(cl.updated)} · confianza ${esc(cl.confidence || 'media')}. Verifica con el manual oficial ante cualquier duda.</p>
+      ${preset ? `<p class="small muted">Revisado del manual oficial el ${fday(cl.updated)}. Los intervalos marcados "del manual" vienen de él; los demás son práctica común porque el manual no los da.</p>`
+        : `<p class="small muted">Consultado el ${fday(cl.updated)} · confianza ${esc(cl.confidence || 'media')}. Verifica con el manual oficial ante cualquier duda.</p>`}
       ${claudeButtons(m, true)}`
     : `<p class="muted small">Claude busca en internet el manual de tu ${esc(m.brand)} ${esc(m.model)} y arma el plan de servicio y las recomendaciones.</p>
       ${claudeButtons(m, false)}`}
@@ -149,7 +153,7 @@ function markerForm(m) {
       <label>Modo<select name="mode">${Object.entries(GMODES).map(([k, n]) => `<option value="${k}" ${(m.mode || 'semi') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
     <label>Número de serie (opcional)<input name="serial" maxlength="40" value="${esc(m.serial || '')}" autocomplete="off"></label>
     <label>Notas<input name="notes" maxlength="200" value="${esc(m.notes || '')}" autocomplete="off"></label>
-    ${!m.id ? `<p class="small muted">${claudeKey() ? '🤖 Al guardar, Claude buscará el manual y el plan de servicio.' : '🤖 Al guardar, te ayudo a pedirle a Claude el manual y el plan de servicio.'}</p>` : ''}
+    ${!m.id ? `<p class="small muted">📦 EMF100, TMC, TiPX y Mini GS traen su plan de servicio precargado. ${claudeKey() ? '🤖 Para otras, al guardar Claude buscará el manual y el plan.' : '🤖 Para otras, al guardar te ayudo a pedirle a Claude el manual y el plan.'}</p>` : ''}
     <div class="opts"><button class="btn primary">Guardar</button></div>
   </form>`);
 }
@@ -408,6 +412,13 @@ const findM = (id) => S.markers.find((x) => x.id === id);
 const curL = () => S.loadouts.find((x) => x.id === viewArg);
 
 Object.assign(ACT, {
+  usepreset: (d) => {
+    const m = findM(d.id), p = m && presetFor(m.brand, m.model); if (!p) return;
+    const apply = () => { m.plan = p; save(); render(); toast('📦 Plan precargado aplicado'); };
+    // Si ya tenía un plan propio o de Claude, confirma antes de reemplazarlo (el historial de servicios se conserva)
+    if (m.plan && (m.plan.by === 'manual' || m.plan.by === 'claude')) return confirmDlg('Usar plan precargado', 'Reemplaza el plan actual por el del manual oficial. Tu historial de servicios se conserva.', 'Reemplazar', apply);
+    apply();
+  },
   pmarkerform: (d) => {
     const p = findP(d.id), mk = (p.markers || []).find((x) => x.id === d.m) || { type: 'woods', mode: 'semi' };
     dialog(`<h3>${mk.id ? 'Editar marcadora' : 'Marcadora de ' + esc(p.name)}</h3><form data-form="pmarker" data-id="${p.id}" data-m="${mk.id || ''}" class="fgrid">
@@ -423,8 +434,10 @@ Object.assign(ACT, {
   pickme: () => {
     if (!S.players.length) { obStep = 1; return go('welcome'); }
     const h = { none: () => { S.profile.playerId = null; save(); render(); } };
-    S.players.forEach((p, i) => { h['p' + i] = () => { S.profile.playerId = p.id; mergeMyMarkers(); save(); render(); }; });
-    dialog(`<h3>¿Cuál jugador eres?</h3><div class="opts">${S.players.map((p, i) => `<button class="btn ${S.profile.playerId === p.id ? 'sel' : ''}" data-dlg="p${i}">${esc(p.name)}</button>`).join('')}<button class="btn ghost" data-dlg="none">Ninguno</button></div>`, h);
+    const locked = (p) => typeof playerLocked === 'function' && playerLocked(p.id) && S.profile.playerId !== p.id;
+    S.players.forEach((p, i) => { h['p' + i] = () => { S.profile.playerId = p.id; mergeMyMarkers(); save(); render(); if (typeof inGroup === 'function' && inGroup()) syncNow(); }; });
+    dialog(`<h3>¿Cuál jugador eres?</h3><div class="opts">${S.players.map((p, i) => locked(p) ? `<button class="btn" disabled>🔒 ${esc(p.name)}</button>` : `<button class="btn ${S.profile.playerId === p.id ? 'sel' : ''}" data-dlg="p${i}">${esc(p.name)}</button>`).join('')}<button class="btn ghost" data-dlg="none">Ninguno</button></div>
+      ${S.players.some(locked) ? '<p class="muted small">🔒 = ligado al celular de esa persona. Si eres tú, pídele al dueño del grupo que lo libere.</p>' : ''}`, h);
   },
   newmarker: () => markerForm(),
   editmarker: (d) => markerForm(findM(d.id)),
@@ -530,40 +543,53 @@ function mergeMyMarkers() {
 }
 document.addEventListener('DOMContentLoaded', () => { if (mergeMyMarkers()) render(); });
 
-/* ---------- Bienvenida (primera vez): perfil → marcadoras → grupo ---------- */
+/* ---------- Bienvenida (primera vez): grupo → ¿quién eres? → marcadoras ----------
+   Primero el grupo: así cada quien se elige de la lista del equipo en vez de escribir su nombre (y no se duplica). */
 let obStep = 1;
+const obInGroup = () => typeof inGroup === 'function' && inGroup();
 function startOnboarding() {
   const me = S.profile.playerId && S.players.some((p) => p.id === S.profile.playerId);
-  obStep = me ? 2 : 1; go('welcome');
+  obStep = me ? 3 : obInGroup() ? 2 : 1; go('welcome');
 }
 function finishOnboarding(msg) { S.onboarded = true; save(); go('play'); toast(msg || '¡Listo! Ya puedes armar la partida'); }
 function viewWelcome() {
   const dots = `<div class="obdots">${[1, 2, 3].map((n) => `<i class="${n <= obStep ? 'on' : ''}"></i>`).join('')}</div>`;
   if (obStep === 1) {
-    return `${dots}<header class="top"><div><small>Paso 1 de 3</small><h1>👋 Crea tu perfil</h1></div></header>
-    <p class="help">Tu perfil es tu jugador: con él se guardan tus estadísticas, tu ranking y tus marcadoras.</p>
-    <section><form class="add" data-form="obname"><input name="name" placeholder="Tu nombre o alias" maxlength="24" autocomplete="off" required><button class="btn primary">Crear</button></form></section>
-    ${S.players.length ? `<section><h2>¿Ya estás en la lista?</h2><div class="opts">${[...S.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<button class="btn" data-act="obpick" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div></section>` : ''}
-    <button class="btn ghost wide" data-act="obskip">Ahora no</button>`;
+    return `${dots}<header class="top"><div><small>Paso 1 de 3</small><h1>☁️ Conéctate con tu equipo</h1></div></header>
+    <p class="help">Si tu equipo ya usa la app, pídele el <b>código del grupo</b> a quien lo creó. Así te eliges de la lista del equipo y ves el ranking compartido.</p>
+    <section><form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Unirme</button></form></section>
+    <p class="muted small">Sin internet o sin código no pasa nada: la app funciona igual y te conectas después en <b>Más → Grupo en línea</b>.</p>
+    <button class="btn ghost wide" data-act="obnogroup">No tengo código</button>`;
   }
   if (obStep === 2) {
-    const me = S.players.find((p) => p.id === S.profile.playerId);
-    return `${dots}<header class="top"><div><small>Paso 2 de 3 · ${esc(me ? me.name : '')}</small><h1>🔫 Tus marcadoras</h1></div></header>
-    <p class="help">Agrega las marcadoras que usas, con su tipo (Speedball, Magfed, Woodsball) y si es semi o auto. Sirven para balancear los equipos y aparecen al elegirte en la partida.</p>
-    ${S.markers.length ? `<ul class="list">${S.markers.map((m) => `<li><div class="mrow" style="padding:12px 14px"><b>🔫 ${esc(markerName(m))}</b><small>${GTYPES[m.type || 'woods']} · ${GMODES[m.mode || 'semi']}</small></div></li>`).join('')}</ul>` : ''}
-    <button class="btn wide" data-act="newmarker" style="margin:10px 0">+ Agregar marcadora</button>
-    <p class="muted small">Después, en <b>Perfil</b>, Claude puede buscar el manual de cada una y armar su plan de servicio.</p>
-    <button class="btn primary wide" data-act="obnext">${S.markers.length ? 'Siguiente' : 'Saltar por ahora'}</button>`;
+    const g = obInGroup(), list = [...S.players].sort((a, b) => a.name.localeCompare(b.name));
+    const locked = (p) => typeof playerLocked === 'function' && playerLocked(p.id);
+    return `${dots}<header class="top"><div><small>Paso 2 de 3${g ? ` · ${esc(SY.group.name)}` : ''}</small><h1>👤 ¿Quién eres?</h1></div></header>
+    <p class="help">Tu perfil es tu jugador: con él se guardan tus estadísticas, tu ranking y tus marcadoras.${g ? ' Si ya jugaste con el equipo, búscate en la lista.' : ''}</p>
+    ${list.length ? `<section><h2>${g ? 'Jugadores del equipo' : '¿Ya estás en la lista?'}</h2><div class="opts">${list.map((p) => locked(p)
+      ? `<button class="btn" disabled title="Ya está ligado a otro celular">🔒 ${esc(p.name)}</button>`
+      : `<button class="btn" data-act="obpick" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+      ${list.some(locked) ? '<p class="muted small">🔒 = ya está ligado al celular de esa persona. Si eres tú (por ejemplo, te registraste en Safari antes de instalar la app), pídele al dueño del grupo que lo libere.</p>' : ''}</section>` : ''}
+    <section><h2>${list.length ? 'No estoy en la lista' : 'Crea tu perfil'}</h2><form class="add" data-form="obname"><input name="name" placeholder="Tu nombre o alias" maxlength="24" autocomplete="off" required><button class="btn primary">Crear</button></form></section>
+    ${g ? '' : '<button class="btn ghost wide" data-act="obskip">Ahora no</button>'}`;
   }
-  return `${dots}<header class="top"><div><small>Paso 3 de 3</small><h1>☁️ Conéctate con tu equipo</h1></div></header>
-    <p class="help">Con el código del grupo apareces en <b>Jugadores</b> de todos, con tus marcadoras, y ves el ranking compartido. Pídeselo a quien creó el grupo.</p>
-    ${typeof inGroup === 'function' && inGroup() ? `<p>✅ Ya estás conectado a <b>${esc(SY.group.name)}</b>.</p><button class="btn primary wide" data-act="obdone">Terminar</button>`
-    : `<section><form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Unirme</button></form></section>
-    <p class="muted small">Sin internet o sin código no pasa nada: la app funciona igual y te conectas después en <b>Más → Grupo en línea</b>.</p>
-    <button class="btn ghost wide" data-act="obdone">Ahora no</button>`}`;
+  const me = S.players.find((p) => p.id === S.profile.playerId);
+  return `${dots}<header class="top"><div><small>Paso 3 de 3 · ${esc(me ? me.name : '')}</small><h1>🔫 Tus marcadoras</h1></div></header>
+    <p class="help">Agrega las marcadoras que usas, con su tipo (Speedball, Magfed, Woodsball) y si es semi o auto. Sirven para balancear los equipos y aparecen al elegirte en la partida.</p>
+    ${S.markers.length ? `<ul class="list">${S.markers.map((m) => `<li><div class="mrow" style="padding:12px 14px"><b>🔫 ${esc(markerName(m))}</b><small>${GTYPES[m.type || 'woods']} · ${GMODES[m.mode || 'semi']}${m.plan && m.plan.by === 'preset' ? ' · 📦 plan del manual' : ''}</small></div></li>`).join('')}</ul>` : ''}
+    <button class="btn wide" data-act="newmarker" style="margin:10px 0">+ Agregar marcadora</button>
+    <p class="muted small">📦 EMF100, TMC, TiPX y Mini GS traen su plan de servicio del manual. Para otras, en <b>Perfil</b> Claude puede buscar el manual.</p>
+    <button class="btn primary wide" data-act="obdone">${S.markers.length ? 'Terminar' : 'Saltar por ahora'}</button>`;
+}
+// Elegirse: en el grupo, el perfil se liga a este celular al sincronizar (claim_player)
+function obChoose(p) {
+  if (typeof playerLocked === 'function' && playerLocked(p.id)) return toast('🔒 Ese perfil está ligado a otro celular. Pídele al dueño del grupo que lo libere.');
+  S.profile.playerId = p.id; mergeMyMarkers(); save(); obStep = 3; render(); window.scrollTo(0, 0);
+  if (obInGroup()) syncNow();
 }
 Object.assign(ACT, {
-  obpick: (d) => { S.profile.playerId = d.id; mergeMyMarkers(); save(); obStep = 2; render(); },
+  obpick: (d) => { const p = findP(d.id); if (p) obChoose(p); },
+  obnogroup: () => { obStep = 2; render(); window.scrollTo(0, 0); },
   obnext: () => { obStep = 3; render(); window.scrollTo(0, 0); },
   obskip: () => finishOnboarding('Puedes crear tu perfil después en la pestaña Perfil'),
   obdone: () => finishOnboarding(),
@@ -572,8 +598,7 @@ FORMS.obname = (f) => {
   const name = f.elements.name.value.trim().replace(/\s+/g, ' ');
   if (!name) return;
   const p = S.players.find((x) => x.name.toLowerCase() === name.toLowerCase()) || addPlayer(name);
-  if (!p) return;
-  S.profile.playerId = p.id; mergeMyMarkers(); save(); obStep = 2; render();
+  if (p) obChoose(p);
 };
 document.addEventListener('DOMContentLoaded', () => { if (!S.onboarded && !S.profile.playerId && !S.current) startOnboarding(); });
 
@@ -602,10 +627,14 @@ Object.assign(FORMS, {
     const changedModel = m && (m.brand !== v('brand') || m.model !== v('model'));
     if (!m) { m = { id: uid(), created: new Date().toISOString(), days: [], services: [], plan: null }; S.markers.push(m); if (!S.profile.activeMarker) S.profile.activeMarker = m.id; }
     Object.assign(m, { brand: v('brand'), model: v('model'), nickname: v('nickname'), serial: v('serial'), notes: v('notes'), type: f.elements.type.value, mode: f.elements.mode.value });
-    save(); closeDialog();
     const isNew = !f.dataset.id;
-    if (view === 'welcome') { render(); return toast(`🔫 ${markerName(m)} agregada`); } // el plan de servicio se arma después desde Perfil
+    // EMF100, TMC, TiPX, Mini GS…: el plan del manual oficial se carga solo (sin internet ni Claude)
+    const pre = (isNew || changedModel) && typeof presetFor === 'function' && presetFor(m.brand, m.model);
+    if (pre && (!m.plan || m.plan.by !== 'manual')) m.plan = pre;
+    save(); closeDialog();
+    if (view === 'welcome') { render(); return toast(`🔫 ${markerName(m)} agregada${pre ? ' con su plan de servicio' : ''}`); } // el plan de servicio se arma después desde Perfil
     go('marker', m.id);
+    if (pre) return toast('📦 Plan de servicio del manual cargado');
     if (isNew || changedModel) askClaude(m);
   },
   service: (f) => {
