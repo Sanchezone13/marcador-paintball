@@ -25,6 +25,8 @@ async function sbFetch(path, opts = {}, auth = true) {
   try { res = await fetch(SB_URL + path, { ...opts, headers, cache: 'no-store' }); } catch (e) { throw new SyncError('Sin conexión a internet', 'offline'); }
   const text = await res.text();
   let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  // 540 = proyecto pausado en Supabase (plan gratis: ~1 semana sin uso). Solo el dueño lo reactiva en el dashboard.
+  if (res.status === 540) throw new SyncError('Proyecto pausado en Supabase', 'paused');
   if (!res.ok) {
     const msg = (data && typeof data === 'object' && (data.message || data.msg || data.error_description || data.error)) || 'Error ' + res.status;
     throw new SyncError(String(msg), res.status === 401 ? 'auth' : 'http');
@@ -58,6 +60,7 @@ const rpc = (fn, args) => sbFetch('/rest/v1/rpc/' + fn, { method: 'POST', body: 
 function friendly(e) {
   const m = (e && e.message) || '';
   if (e && e.code === 'offline') return 'Sin conexión a internet';
+  if (e && e.code === 'paused') return 'El grupo en línea está pausado en Supabase';
   if (m.includes('codigo_invalido')) return 'Código incorrecto';
   if (m.includes('codigo_corto')) return 'El código debe tener al menos 6 caracteres';
   if (m.includes('grupo_existe')) return 'El grupo ya existe: únete con su código';
@@ -261,9 +264,12 @@ async function syncNow(opts = {}) {
     if (wasTaken !== !!SY.taken) changed = true;
     await flushLiveQ();
     SY.lastSync = Date.now(); SY.error = fireErr; ok = true;
-    if (opts.manual) toast(fireErr || (changed ? '☁️ Datos actualizados' : '☁️ Todo al día'));
+    if (SY.paused) { SY.paused = false; changed = true; toast('☁️ El grupo en línea volvió a funcionar'); }
+    else if (opts.manual) toast(fireErr || (changed ? '☁️ Datos actualizados' : '☁️ Todo al día'));
   } catch (e) {
     SY.error = friendly(e);
+    // Pausado: se avisa en Partida y en Más. Sin internet no se sabe, así que no cambia el aviso.
+    if (e && e.code === 'paused' && !SY.paused) { SY.paused = true; changed = true; }
     if (opts.manual) toast(SY.error);
   } finally {
     syncBusy = false; saveSync(); saveLocal();
@@ -472,6 +478,15 @@ const createGroupHtml = () => `<details class="howto"><summary>¿Primera vez o s
           <label>Código de acceso<input name="code" minlength="6" maxlength="40" autocomplete="off" autocapitalize="off" required></label>
           <button class="btn primary">Crear grupo</button></form>
       </details>`;
+// Aviso de proyecto pausado en Supabase (plan gratis, ~1 semana sin uso)
+function pausedHtml() {
+  if (!inGroup() || !SY.paused) return '';
+  return `<section class="warnbox paused"><b>⚠️ El grupo en línea está pausado</b>
+    <p>Supabase lo pausó porque pasó alrededor de una semana sin que nadie usara la app. La app funciona normal en el campo; lo que no funciona es sincronizar ni unirse a partidas con código. Las partidas terminadas se guardan y <b>se suben solas</b> cuando se reactive.</p>
+    ${SY.owner ? '<p><b>Reactívalo tú</b> (necesitas internet): entra a <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">supabase.com/dashboard</a>, abre el proyecto y toca <b>Restore project</b> (o <b>Resume</b>). Tarda unos minutos.</p>'
+      : '<p>Avísale al dueño del grupo para que lo reactive desde Supabase.</p>'}
+    <button class="btn small" data-act="syncnow">🔄 Revisar de nuevo</button></section>`;
+}
 function groupSectionHtml() {
   if (!inGroup()) {
     return `<section><h2>☁️ Grupo en línea</h2>
@@ -484,7 +499,7 @@ function groupSectionHtml() {
   return `<section><h2>☁️ Grupo en línea</h2>
     <p>Conectado a <b>${esc(SY.group.name)}</b></p>
     <p class="muted small">${SY.lastSync ? `Última sincronización: ${ago(SY.lastSync)}` : 'Aún sin sincronizar'}${n ? ` · ${n} cambio${n === 1 ? '' : 's'} por subir` : ''}</p>
-    ${SY.error ? `<p class="small" style="color:var(--accent-hi)">⚠️ ${esc(SY.error)}</p>` : ''}
+    ${SY.paused ? pausedHtml() : SY.error ? `<p class="small" style="color:var(--accent-hi)">⚠️ ${esc(SY.error)}</p>` : ''}
     ${SY.taken ? '<p class="small" style="color:var(--accent-hi)">🔒 Tu perfil está ligado a otro celular: tus cambios de nombre y marcadoras no se suben. Pídele al dueño del grupo que lo libere.</p>' : ''}
     ${SY.kicked ? `<form class="add" data-form="groupjoin"><input name="code" placeholder="Código del grupo" autocomplete="off" autocapitalize="off" maxlength="40" required><button class="btn primary">Entrar</button></form>${createGroupHtml()}` : ''}
     <div class="actions"><button class="btn" data-act="syncnow">🔄 Sincronizar</button><button class="btn ghost" data-act="leavegroup">Salir del grupo</button></div>
@@ -602,7 +617,7 @@ const _viewSetup = viewSetup;
 viewSetup = function () {
   if (S.joined) return viewJoined();
   const html = _viewSetup();
-  return inGroup() ? html.replace('</header>', `</header><section class="livebar"><span>📡 ¿Alguien más lleva la partida?</span><button class="btn small" data-act="joinmatch">Unirme con código</button></section>`) : html;
+  return inGroup() ? html.replace('</header>', `</header>${pausedHtml()}<section class="livebar"><span>📡 ¿Alguien más lleva la partida?</span><button class="btn small" data-act="joinmatch">Unirme con código</button></section>`) : html;
 };
 const _viewMore = viewMore;
 viewMore = function () { return _viewMore().replace('<section><h2>Respaldo</h2>', groupSectionHtml() + '<section><h2>Respaldo</h2>'); };

@@ -4,9 +4,9 @@
 
 const KEY = 'marcador-paintball-v1';
 // Versión (se cambia a mano). Compilación y fecha las actualiza deploy.ps1 en cada publicación.
-const APP_VERSION = '1.0.0-beta.1';
-const APP_BUILD = 16;
-const APP_DATE = '2026-12-05';
+const APP_VERSION = '1.0.0-beta.2';
+const APP_BUILD = 17;
+const APP_DATE = '2026-12-07';
 const versionLabel = () => APP_VERSION.replace(/-beta\.(\d+)$/, ' beta $1').replace(/-beta$/, ' beta');
 
 const MODES = {

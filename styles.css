@@ -315,3 +315,6 @@ body.gate nav { display: none; }
 /* Versión al final de Más */
 .version { text-align: center; margin: 2px 0 18px; }
 .version b { color: var(--text); }
+
+.warnbox.paused { margin: 0 0 14px; }
+.warnbox.paused p { margin: 8px 0; }
